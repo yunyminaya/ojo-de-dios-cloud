@@ -901,7 +901,8 @@
     const h = Number(f.get('lat'));
     const g = Number(f.get('lon'));
     const p = ['lat', 'lon'].every(a => (f.get(a) ?? '').trim() !== '') && Math.abs(h) <= 85 && Math.abs(g) <= 180;
-    if (gl && !p) {
+    const force3d = new URLSearchParams(location.search).get('3d') === '1';
+    if (gl && force3d) {
       try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (e) {}
       import('/src/main.js');
     } else {
@@ -1146,7 +1147,7 @@
     panel.prepend(bar)
     const nav=document.createElement('div')
     nav.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:12px'
-    ;[['Cámaras','./vias.html'],['Búsqueda mundial','./mundial.html'],['Buscar por foto','./foto.html'],['Casos','./casos.html']].forEach(([label,href])=>{const a=document.createElement('a');a.href=href;a.textContent=label;a.style.cssText='color:#78efda;text-decoration:none;background:#0d2534;border:1px solid #285064;border-radius:8px;padding:5px 8px';nav.append(a)})
+    ;[['Cámaras','./vias.html'],['Búsqueda mundial','./mundial.html'],['Buscar por foto','./foto.html'],['Casos','./casos.html'],['Globo 3D','./?3d=1']].forEach(([label,href])=>{const a=document.createElement('a');a.href=href;a.textContent=label;a.style.cssText='color:#78efda;text-decoration:none;background:#0d2534;border:1px solid #285064;border-radius:8px;padding:5px 8px';nav.append(a)})
     panel.append(nav)
 
     // Si la URL pide un caso o coordenadas, dibujar casos al cargar
