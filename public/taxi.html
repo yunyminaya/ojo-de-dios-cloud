@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taxi · Ojo de Dios</title>
+<link rel="stylesheet" href="./ojo.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  main.ojo-wrap{max-width:1100px}
+  .taxi-grid{display:grid;grid-template-columns:380px 1fr;gap:14px;align-items:start}
+  @media(max-width:860px){.taxi-grid{grid-template-columns:1fr}}
+  #taxi-map{height:520px;border-radius:16px;border:1px solid #285064;background:#0b2434}
+  @media(max-width:860px){#taxi-map{height:360px}}
+  .leaflet-container{background:#0b2434}
+  .field{position:relative}
+  .suggest{position:absolute;left:0;right:0;top:100%;z-index:1200;background:#0a1c28;border:1px solid #406479;border-radius:10px;max-height:230px;overflow:auto;margin-top:2px}
+  .suggest button{display:block;width:100%;margin:0;border:0;border-bottom:1px solid #1c3b4f;border-radius:0;background:#0a1c28;color:#edfaff;text-align:left;font-weight:400;font-size:13px;padding:9px 10px}
+  .suggest button:hover{background:#16445c}
+  .suggest button small{display:block;color:#9fc4d6}
+  .pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#16445c;color:#8ff0dd}
+  .stat{font-size:22px;font-weight:800;color:#78efda}
+  .fare-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .fare-row label{margin-top:4px}
+  .fare-row input{padding:7px;margin:2px 0}
+  .muted{color:#9fc4d6;font-size:12px}
+  .err{color:#ffd6d6;font-size:13px}
+  .trip{border:1px solid #285064;border-radius:10px;padding:10px;margin-top:10px;background:#0a1c28}
+  .leaflet-control-attribution{background:rgba(7,26,40,.75)!important;color:#9fc4d6!important}
+  .leaflet-control-attribution a{color:#78efda!important}
+</style>
+</head>
+<body>
+<header class="ojo-header"><a class="ojo-brand" href="./"><i></i>Ojo de Dios</a>
+  <nav class="ojo-nav">
+    <a href="./">Mapa</a><a href="./vias.html">Cámaras</a><a href="./mundial.html">Búsqueda mundial</a><a href="./foto.html">Buscar por foto</a><a href="./casos.html">Casos</a><a class="active" href="./taxi.html">Taxi</a>
+  </nav>
+</header>
+<main class="ojo-wrap">
+  <h1>Taxi sin Google</h1>
+  <p>El mapa, las direcciones, la ruta y el tiempo se calculan con datos abiertos de <strong>OpenStreetMap</strong> (Leaflet + Photon + OSRM). No usa Google Maps ni necesita clave.</p>
+  <div class="taxi-grid">
+    <section class="card" style="margin:0">
+      <h3>Pide tu viaje</h3>
+      <div class="field">
+        <label for="pick">Recogida</label>
+        <input id="pick" autocomplete="off" placeholder="Dirección o lugar, ej.: Miami, FL">
+        <div class="suggest" id="pick-sug" hidden></div>
+      </div>
+      <button class="ghost" id="use-loc" style="font-size:13px;padding:8px;margin-top:2px">📍 Usar mi ubicación</button>
+      <button class="ghost" id="pick-on-map" style="font-size:13px;padding:8px;margin-top:2px">🗺️ Elegir recogida en el mapa</button>
+      <div class="field">
+        <label for="drop">Destino</label>
+        <input id="drop" autocomplete="off" placeholder="¿A dónde vas?">
+        <div class="suggest" id="drop-sug" hidden></div>
+      </div>
+      <button class="ghost" id="drop-on-map" style="font-size:13px;padding:8px;margin-top:2px">🗺️ Elegir destino en el mapa</button>
+      <div style="margin-top:10px;display:flex;gap:8px">
+        <button id="go" style="flex:1">🚕 Calcular viaje</button>
+        <button class="ghost" id="swap" title="Invertir recogida y destino" style="width:auto;padding:0 12px">⇅</button>
+      </div>
+      <div id="out" style="margin-top:8px"></div>
+    </section>
+    <div>
+      <div id="taxi-map" role="application" aria-label="Mapa de taxi"></div>
+      <p class="muted">Toca el mapa para fijar la recogida o el destino (según el botón que pulses). Rutas: OSRM · Direcciones: Photon/OpenStreetMap · Mapa: OpenStreetMap. Tiempo estimado sin tráfico en vivo. El pago se añade aparte.</p>
+    </div>
+  </div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const map = L.map('taxi-map', { zoomControl: true }).setView([25.7654, -80.2338], 12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+  let routeLayer = L.layerGroup().addTo(map);
+  let markerPick = null, markerDrop = null, carMarker = null, simTimer = null, lastRoute = null;
+  let pickCoord = null, dropCoord = null, pickMode = null;
+  const els = { pick: $('pick'), drop: $('drop'), out: $('out') };
+  const TARIFA = { base: 3.5, km: 1.2, min: 0.35, minimo: 8 };
+
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fmtDist(m){ return m>=1000 ? (m/1000).toFixed(1).replace('.',',')+' km' : Math.round(m)+' m'; }
+  function fmtDur(s){ const min=Math.max(1,Math.round(s/60)); if(min<60) return min+' min'; const h=Math.floor(min/60), r=min%60; return 'h'.replace('h',h+' h')+(r?' '+r+' min':''); }
+  function parseLatLon(q){ const m=q.replace(/;/g,' ').trim().split(/\s*,\s*|\s+/); if(m.length===2 && !isNaN(parseFloat(m[0])) && !isNaN(parseFloat(m[1])) && Math.abs(parseFloat(m[0]))<=90 && Math.abs(parseFloat(m[1]))<=180) return {lat:parseFloat(m[0]), lon:parseFloat(m[1]), label:q}; return null; }
+
+  function setPickMarker(c){ if(markerPick) markerPick.remove(); markerPick=L.circleMarker([c.lat,c.lon],{radius:8,color:'#0b6b5f',fillColor:'#78efda',fillOpacity:1,weight:2}).addTo(map); }
+  function setDropMarker(c){ if(markerDrop) markerDrop.remove(); markerDrop=L.circleMarker([c.lat,c.lon],{radius:8,color:'#8a2b2b',fillColor:'#ff7a7a',fillOpacity:1,weight:2}).addTo(map); }
+
+  // Photon (OpenStreetMap) autocompletar; si Photon falla, usa Nominatim.
+  async function suggest(q){
+    if(!q || q.length<2) return [];
+    try{
+      const r = await fetch('https://photon.komoot.io/api/?q='+encodeURIComponent(q)+'&limit=5&lat=25.7654&lon=-80.2338&lang=es');
+      const j = await r.json();
+      const feats = (j.features||[]).map(f=>({
+        label: [f.properties.name, f.properties.street, f.properties.city, f.properties.state, f.properties.country].filter(Boolean).join(', '),
+        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]
+      })).filter(x=>x.label);
+      if(feats.length) return feats;
+    }catch(e){}
+    try{
+      const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=es&q='+encodeURIComponent(q), {headers:{'Accept':'application/json'}});
+      const j = await r.json();
+      return j.map(x=>({label:x.display_name, lat:parseFloat(x.lat), lon:parseFloat(x.lon)}));
+    }catch(e){ return []; }
+  }
+  async function geocode(q){
+    const p = parseLatLon(q); if(p) return p;
+    const list = await suggest(q);
+    if(!list.length) throw new Error('No encontré «'+q+'». Prueba con ciudad, dirección o lat, lon.');
+    return list[0];
+  }
+  async function reverse(lat, lon){
+    try{
+      const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat='+lat+'&lon='+lon+'&accept-language=es',{headers:{'Accept':'application/json'}});
+      const j = await r.json();
+      if(j && j.display_name) return j.display_name;
+    }catch(e){}
+    return lat.toFixed(5)+', '+lon.toFixed(5);
+  }
+
+  function wireAutocomplete(input, sugBox, which){
+    let t=null, seq=0;
+    const hide = ()=>{ sugBox.hidden = true; sugBox.innerHTML=''; };
+    input.addEventListener('input', ()=>{
+      clearTimeout(t);
+      const q = input.value.trim();
+      if(which==='pick'){ pickCoord = null; } else { dropCoord = null; }
+      if(q.length<2){ hide(); return; }
+      t = setTimeout(async ()=>{
+        const my = ++seq;
+        const list = await suggest(q);
+        if(my!==seq) return;
+        if(!list.length){ hide(); return; }
+        sugBox.innerHTML = list.map((x,i)=>'<button type="button" data-i="'+i+'">'+esc(x.label)+'</button>').join('');
+        sugBox._list = list;
+        sugBox.hidden = false;
+        sugBox.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+          const x = list[+b.dataset.i];
+          input.value = x.label;
+          if(which==='pick'){ pickCoord=x; setPickMarker(x); map.setView([x.lat,x.lon], 14); }
+          else { dropCoord=x; setDropMarker(x); map.setView([x.lat,x.lon], 14); }
+          hide();
+        });
+      }, 350);
+    });
+    input.addEventListener('blur', ()=>setTimeout(hide, 180));
+  }
+  wireAutocomplete(els.pick, $('pick-sug'), 'pick');
+  wireAutocomplete(els.drop, $('drop-sug'), 'drop');
+
+  $('pick-on-map').onclick = ()=>{ pickMode='pick'; $('pick-on-map').textContent='🗺️ Toca el mapa para fijar la recogida…'; $('drop-on-map').textContent='🗺️ Elegir destino en el mapa'; };
+  $('drop-on-map').onclick = ()=>{ pickMode='drop'; $('drop-on-map').textContent='🗺️ Toca el mapa para fijar el destino…'; $('pick-on-map').textContent='🗺️ Elegir recogida en el mapa'; };
+
+  map.on('click', async (e)=>{
+    if(!pickMode) return;
+    const lat=e.latlng.lat, lon=e.latlng.lng;
+    const label = await reverse(lat, lon);
+    const c = {lat, lon, label};
+    if(pickMode==='pick'){ pickCoord=c; els.pick.value=label; setPickMarker(c); $('pick-on-map').textContent='🗺️ Elegir recogida en el mapa'; }
+    else { dropCoord=c; els.drop.value=label; setDropMarker(c); $('drop-on-map').textContent='🗺️ Elegir destino en el mapa'; }
+    pickMode=null;
+  });
+
+  $('use-loc').onclick = ()=>{
+    if(!navigator.geolocation){ els.out.innerHTML='<div class="err">Este navegador no da la ubicación.</div>'; return; }
+    els.out.innerHTML='<div class="muted">Buscando tu ubicación…</div>';
+    navigator.geolocation.getCurrentPosition(async pos=>{
+      const lat=pos.coords.latitude, lon=pos.coords.longitude;
+      const label=await reverse(lat,lon);
+      pickCoord={lat,lon,label}; els.pick.value=label; setPickMarker({lat,lon});
+      map.setView([lat,lon],15);
+      els.out.innerHTML='<div class="muted">Recogida fijada en tu ubicación.</div>';
+      $('go').click();
+    }, err=>{ els.out.innerHTML='<div class="err">No se pudo obtener tu ubicación. Escribe la dirección o toca el mapa.</div>'; }, {enableHighAccuracy:true, timeout:15000});
+  };
+
+  $('swap').onclick = ()=>{
+    const a=els.pick.value, b=els.drop.value;
+    els.pick.value=b; els.drop.value=a;
+    const c=pickCoord; pickCoord=dropCoord; dropCoord=c;
+    if(markerPick) markerPick.remove(); if(markerDrop) markerDrop.remove();
+    if(pickCoord) setPickMarker(pickCoord);
+    if(dropCoord) setDropMarker(dropCoord);
+  };
+
+  function stopSim(){ if(simTimer){ clearInterval(simTimer); simTimer=null; } if(carMarker){ carMarker.remove(); carMarker=null; } }
+
+  async function compute(){
+    stopSim();
+    els.out.innerHTML='';
+    const qa=els.pick.value.trim(), qb=els.drop.value.trim();
+    if(!qa || !qb){ els.out.innerHTML='<div class="err">Escribe o elige la recogida y el destino.</div>'; return; }
+    const btn=$('go'); btn.disabled=true; btn.textContent='Calculando…';
+    els.out.innerHTML='<div class="muted">Buscando direcciones y calculando la ruta…</div>';
+    try{
+      const o = pickCoord || await geocode(qa);
+      const d = dropCoord || await geocode(qb);
+      pickCoord=o; dropCoord=d;
+      setPickMarker(o); setDropMarker(d);
+      const url='https://router.project-osrm.org/route/v1/driving/'+o.lon+','+o.lat+';'+d.lon+','+d.lat+'?overview=full&geometries=geojson&steps=true&alternatives=false';
+      const jr=await fetch(url); const j=await jr.json();
+      if(j.code!=='Ok' || !j.routes || !j.routes.length) throw new Error('No se pudo calcular la ruta en coche entre esos puntos.');
+      const r=j.routes[0];
+      routeLayer.clearLayers();
+      const coords=r.geometry.coordinates.map(c=>[c[1],c[0]]);
+      const line=L.polyline(coords,{color:'#78efda',weight:6,opacity:.92}).addTo(routeLayer);
+      L.circleMarker([o.lat,o.lon],{radius:8,color:'#0b6b5f',fillColor:'#78efda',fillOpacity:1,weight:2}).addTo(routeLayer).bindPopup('<b>Recogida</b><br>'+esc(o.label));
+      L.circleMarker([d.lat,d.lon],{radius:8,color:'#8a2b2b',fillColor:'#ff7a7a',fillOpacity:1,weight:2}).addTo(routeLayer).bindPopup('<b>Destino</b><br>'+esc(d.label));
+      map.fitBounds(line.getBounds(),{padding:[45,45]});
+      const km=r.distance/1000, min=r.duration/60;
+      lastRoute = { o, d, km, min, coords };
+      const steps=((r.legs&&r.legs[0]&&r.legs[0].steps)||[]);
+      els.out.innerHTML =
+        '<div class="trip">'
+        +'<div class="stat">'+fmtDur(r.duration)+' <span style="font-size:14px;color:#9fc4d6;font-weight:400">· '+fmtDist(r.distance)+'</span></div>'
+        +'<div class="muted" style="margin-bottom:6px">Ruta en coche · tiempo estimado sin tráfico en vivo</div>'
+        +'<div class="pill">Sin Google Maps</div>'
+        +'<div class="muted" style="margin-top:8px">Tarifa estimada de taxi (ajústala):</div>'
+        +'<div class="fare-row">'
+        +'<div><label for="t-base">Base $</label><input id="t-base" type="number" step="0.1" min="0" value="'+TARIFA.base+'"></div>'
+        +'<div><label for="t-km">Por km $</label><input id="t-km" type="number" step="0.1" min="0" value="'+TARIFA.km+'"></div>'
+        +'<div><label for="t-min">Por min $</label><input id="t-min" type="number" step="0.05" min="0" value="'+TARIFA.min+'"></div>'
+        +'</div>'
+        +'<div id="total" style="font-weight:800;color:#edfaff;margin-top:6px"></div>'
+        +'<button id="request" style="margin-top:8px">🚕 Pedir taxi</button>'
+        +'<div id="trip-msg" style="margin-top:6px"></div>'
+        +'</div>'
+        +(steps.length?'<details style="margin-top:8px"><summary style="cursor:pointer;color:#78efda">Indicaciones ('+steps.length+' pasos)</summary><ol style="margin:6px 0 0 18px;padding:0;font-size:12px">'
+          + steps.map(s=>'<li style="margin:3px 0">'+esc(stepText(s))+(s.distance>0?' <span class="muted">('+fmtDist(s.distance)+')</span>':'')+'</li>').join('') +'</ol></details>':'')
+        +'<div class="muted" style="margin-top:6px">Ruta: OSRM con datos de OpenStreetMap. Mapa: OpenStreetMap/Leaflet.</div>';
+
+      const calc=()=>{
+        const b=parseFloat($('t-base').value)||0, k=parseFloat($('t-km').value)||0, m=parseFloat($('t-min').value)||0;
+        const sub=b+k*km+m*min, tot=Math.max(TARIFA.minimo, sub);
+        $('total').textContent='Total estimado: US$ '+tot.toFixed(2)+(tot>sub?' (mínimo)':'')+' · '+km.toFixed(1).replace('.',',')+' km, '+Math.max(1,Math.round(min))+' min';
+        lastRoute.total=tot;
+      };
+      ['t-base','t-km','t-min'].forEach(id=>$(id).addEventListener('input',calc));
+      calc();
+      $('request').onclick = ()=>{
+        const msg=$('trip-msg');
+        msg.innerHTML='<div class="muted">Buscando conductor cerca de la recogida…</div>';
+        setTimeout(()=>{
+          const names=['Carlos M.','Luis R.','Ana P.','Miguel S.','José D.'];
+          const cars=['Toyota Corolla','Hyundai Elantra','Kia Rio','Nissan Sentra','Chevrolet Malibu'];
+          const plate='TAX-'+Math.floor(1000+Math.random()*9000);
+          const name=names[Math.floor(Math.random()*names.length)], car=cars[Math.floor(Math.random()*cars.length)];
+          msg.innerHTML='<div class="trip"><b>Conductor asignado:</b> '+name+' · '+car+' · placa '+plate+'<br><span class="muted">Llega en unos '+Math.max(2,Math.round(min*0.25+2))+' min. Total US$ '+lastRoute.total.toFixed(2)+'</span></div>'
+            +'<button class="ghost" id="cancel-trip" style="margin-top:6px">Cancelar viaje</button>';
+          $('cancel-trip').onclick=()=>{ stopSim(); msg.innerHTML='<div class="muted">Viaje cancelado.</div>'; };
+          startSim();
+        }, 1600);
+      };
+    } catch(e) {
+      els.out.innerHTML='<div class="err">'+esc(e && e.message ? e.message : 'No se pudo calcular la ruta.')+'</div>';
+    } finally { const b=$('go'); b.disabled=false; b.textContent='🚕 Calcular viaje'; }
+  }
+
+  function stepText(s){
+    const mods={left:'a la izquierda',right:'a la derecha','slight left':'ligeramente a la izquierda','slight right':'ligeramente a la derecha','sharp left':'cerrada a la izquierda','sharp right':'cerrada a la derecha',straight:'de frente',uturn:'en U'};
+    const t=s.maneuver&&s.maneuver.type, mod=mods[s.maneuver&&s.maneuver.modifier]||'', n=s.name?' por '+s.name:'';
+    switch(t){
+      case 'depart': return 'Sal de '+(s.name||'el origen');
+      case 'arrive': return 'Llega a tu destino';
+      case 'turn': return ('Gira '+mod).trim()+n;
+      case 'new name': return ('Continúa'+n).trim();
+      case 'continue': return ('Sigue recto'+n).trim();
+      case 'merge': return ('Incorpórate '+mod+n).trim();
+      case 'on ramp': return ('Toma la rampa '+mod+n).trim();
+      case 'off ramp': return ('Toma la salida '+mod+n).trim();
+      case 'fork': return ('Mantente '+mod+n).trim();
+      case 'roundabout': case 'rotary': return ('En la rotonda, toma la salida '+((s.maneuver&&s.maneuver.exit)||1)+n).trim();
+      case 'end of road': return ('Al final de la vía, gira '+mod+n).trim();
+      default: return s.name?('Sigue'+n):'Continúa';
+    }
+  }
+
+  function startSim(){
+    if(!lastRoute || !lastRoute.coords || lastRoute.coords.length<2) return;
+    stopSim();
+    const path = lastRoute.coords;
+    carMarker = L.circleMarker(path[0],{radius:8,color:'#082436',fillColor:'#ffd166',fillOpacity:1,weight:3}).addTo(map).bindPopup('Tu conductor (simulado para la demo)');
+    let idx=0;
+    simTimer=setInterval(()=>{
+      idx+=1;
+      if(idx>=path.length){ clearInterval(simTimer); simTimer=null; return; }
+      carMarker.setLatLng(path[idx]);
+    }, 220);
+  }
+
+  $('go').onclick = compute;
+  [els.pick, els.drop].forEach(i=>i.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); compute(); } }));
+
+  // Enlace directo: taxi.html?pick=...&drop=...
+  const sp = new URLSearchParams(location.search);
+  if(sp.get('pick')) els.pick.value = sp.get('pick');
+  if(sp.get('drop')) els.drop.value = sp.get('drop');
+  if(els.pick.value && els.drop.value) compute();
+})();
+</script>
+</body>
+</html>
