@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>God's Eye View</title>
+  <title>Ojo de Dios · Mapa mundial</title>
   <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <link rel="stylesheet" href="/style.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -897,16 +897,21 @@
   <script type="module">
     const probe = document.createElement('canvas');
     const gl = probe.getContext('webgl2');
-    if (gl) {
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    const f = new URLSearchParams(location.hash.slice(1));
+    const h = Number(f.get('lat'));
+    const g = Number(f.get('lon'));
+    const p = ['lat', 'lon'].every(a => (f.get(a) ?? '').trim() !== '') && Math.abs(h) <= 85 && Math.abs(g) <= 180;
+    if (gl && !p) {
+      try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (e) {}
       import('/src/main.js');
     } else {
       document.documentElement.lang = 'es';
+      document.title = 'Ojo de Dios · Mapa mundial';
       document.body.innerHTML = `
         <main style="position:fixed;inset:0;display:flex;flex-direction:column;background:#08151f;color:white;font:15px system-ui">
           <header style="padding:14px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
             <strong>Ojo de Dios · Mapa 2D</strong>
-            <span style="color:#bad2df">El globo 3D requiere WebGL 2.</span>
+            <span style="color:#bad2df"><output id="center"></output></span>
           </header>
           <div id="flat-map" style="flex:1;width:100%;position:relative;color:#192d40;background:#aad3df"></div>
         </main>`;
@@ -917,17 +922,239 @@
       const script = document.createElement('script');
       script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
       script.onload = () => {
-        const map = window.L.map('flat-map', {minZoom: 1}).setView([18, 0], 2);
+        const n = window.L.map('flat-map', { minZoom: 1 });
+        window.__ojoMap = n;
+        window.__ojoL = window.L;
+        n.setView(p ? [h, g] : [18, 0], p ? Math.min(19, Math.max(1, Math.round(Number(f.get('z')) || 12))) : 2);
+        if (p) window.L.circleMarker([h, g], { radius: 7, color: '#007877', fillOpacity: .75 }).addTo(n);
+        const c = () => {
+          const e = n.getCenter();
+          const el = document.querySelector('#center');
+          if (el) el.textContent = e.lat.toFixed(5) + ', ' + e.lng.toFixed(5) + ' · Z' + n.getZoom();
+        };
+        n.on('moveend', c); c();
         window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19,
           attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>'
-        }).addTo(map);
+        }).addTo(n);
       };
       script.onerror = () => {
-        document.getElementById('flat-map').textContent = 'Error al cargar el mapa. Vuelve a abrir la página.';
+        const el = document.getElementById('flat-map');
+        if (el) el.textContent = 'Error al cargar el mapa. Vuelve a abrir la página.';
       };
       document.head.append(script);
     }
   </script>
+<script>
+(function(){
+  let tries=0
+  const timer=setInterval(()=>{
+    if(window.__ojoMap && window.L){clearInterval(timer);try{init(window.__ojoMap,window.L)}catch(e){console.error(e)}}
+    else if(++tries>250){clearInterval(timer)}
+  },100)
+
+  function init(map,L){
+    document.documentElement.lang='es'
+    document.title='Ojo de Dios · Mapa mundial'
+    const zi=document.querySelector('.leaflet-control-zoom-in'),zo=document.querySelector('.leaflet-control-zoom-out')
+    const topLeft=document.querySelector('.leaflet-top.leaflet-left')
+    if(topLeft){topLeft.style.top='auto';topLeft.style.bottom='20px'}
+    if(zi){zi.title='Acercar';zi.setAttribute('aria-label','Acercar')}
+    if(zo){zo.title='Alejar';zo.setAttribute('aria-label','Alejar')}
+    const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
+    const hav=(a,b,c,d)=>{const R=6371,x=(c-a)*Math.PI/180,y=(d-b)*Math.PI/180,h=Math.sin(x/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(y/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(h)))}
+    const CSS='display:inline-block;background:#16445c;color:#edfaff;border:1px solid #406479;border-radius:9px;padding:7px 10px;font:13px system-ui;cursor:pointer;margin:2px;text-decoration:none'
+    let viasPromise=null
+    const loadVias=()=>viasPromise||(viasPromise=fetch('./vias.json').then(r=>r.json()).catch(e=>{viasPromise=null;throw e}))
+    const casesL=L.layerGroup().addTo(map)
+    const camsL=L.layerGroup().addTo(map)
+
+    const panel=document.createElement('div')
+    panel.id='ojo-panel'
+    panel.style.cssText='position:fixed;left:12px;top:62px;z-index:2147483646;width:min(330px,calc(100vw - 24px));max-height:72vh;overflow:auto;background:rgba(8,21,31,.96);color:#edfaff;border:1px solid #285064;border-radius:14px;padding:10px;font:14px system-ui;box-shadow:0 6px 24px rgba(0,0,0,.35)'
+    panel.innerHTML='<div style="font-weight:700;margin-bottom:4px">Ojo de Dios · funciones</div><div id="ojo-body" style="margin-top:6px;color:#bad2df;font-size:13px">Mueve el mapa y pulsa «Cámaras cerca», o busca un lugar. Pulsa «Ruta y tarifa» para calcular un viaje en coche. Los casos guardados aparecen con pin rojo.</div>'
+    document.body.append(panel)
+    // Ocultar los botones flotantes antiguos que tapaban el panel; ahora están dentro del panel
+    const hideFloating=()=>document.querySelectorAll('body > a[href*="vias"],body > a[href*="mundial"],body > a[href*="casos"],body > a[href="./foto.html"]').forEach(a=>{a.style.display='none'})
+    hideFloating();setTimeout(hideFloating,1500);setTimeout(hideFloating,3500)
+    const body=panel.querySelector('#ojo-body')
+
+    function drawCases(){
+      casesL.clearLayers()
+      let cs=[];try{cs=JSON.parse(localStorage.getItem('ojoCasos.v1')||'[]')||[]}catch(e){}
+      for(const c of cs){
+        if(c.lat==null||c.lon==null)continue
+        const m=L.circleMarker([c.lat,c.lon],{radius:8,color:'#ff7a7a',fillColor:'#ff7a7a',fillOpacity:.85,weight:2}).addTo(casesL)
+        m.bindPopup('<b>'+esc(c.nombre||'Caso')+'</b><br>'+esc(c.lugar||'')+'<br><a href="./casos.html" target="_blank" rel="noopener">Abrir caso ↗</a>')
+        m.on('click',()=>map.setView([c.lat,c.lon],Math.max(map.getZoom(),13)))
+      }
+      return cs
+    }
+    drawCases()
+
+    async function showCams(){
+      body.innerHTML='Buscando cámaras cercanas al centro del mapa…'
+      camsL.clearLayers()
+      try{
+        const vias=await loadVias();const c=map.getCenter()
+        const arr=vias.filter(r=>r[3]!=null&&r[4]!=null).map(r=>[hav(c.lat,c.lng,r[3],r[4]),r]).sort((a,b)=>a[0]-b[0]).slice(0,8)
+        if(!arr.length){body.textContent='No hay cámaras en el catálogo.';return}
+        let html='<div style="margin-bottom:4px">Cámaras públicas más cercanas ('+c.lat.toFixed(4)+', '+c.lng.toFixed(4)+'):</div>'
+        arr.forEach(([d,r],i)=>{
+          const url='./vias.html?zona='+encodeURIComponent(r[0])+'&q='+encodeURIComponent(r[1])
+          html+='<div style="display:flex;gap:8px;align-items:flex-start;margin:7px 0"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(r[2])+'" alt="" style="width:96px;height:58px;object-fit:cover;border-radius:7px;background:#123347;flex:none" onerror="this.style.visibility=\'hidden\'"><div><a href="'+url+'" target="_blank" rel="noopener" style="color:#78efda;font-weight:600">'+esc(r[1])+'</a><br><span style="color:#9fc4d6">'+d.toFixed(1)+' km · '+esc(r[0])+'</span></div></div>'
+          L.circleMarker([r[3],r[4]],{radius:5,color:'#78efda',fillColor:'#78efda',fillOpacity:.8}).addTo(camsL).bindPopup('<b>'+esc(r[1])+'</b><br>'+d.toFixed(1)+' km · '+esc(r[0])+'<br><a href="'+url+'" target="_blank" rel="noopener">Ver cámara ↗</a>')
+        })
+        body.innerHTML=html
+      }catch(e){body.textContent='No se pudo cargar el catálogo de cámaras.'}
+    }
+
+    function showCases(){
+      const cs=drawCases()
+      if(!cs.length){body.innerHTML='No hay casos guardados en este navegador.<br><a href="./casos.html" target="_blank" rel="noopener" style="color:#78efda">Crear un caso ↗</a>';return}
+      let html='<div style="margin-bottom:4px">Casos guardados en este navegador:</div>'
+      cs.forEach(c=>{
+        html+='<div style="margin:7px 0"><b style="color:#edfaff">'+esc(c.nombre||'Sin nombre')+'</b> · '+esc({buscando:'En búsqueda',pista:'Hay una pista',localizada:'Localizada',pausado:'Pausado'}[c.estado||'buscando']||c.estado||'')+'<br><span>'+esc(c.lugar||'Sin lugar')+(c.lat!=null?' · '+Number(c.lat).toFixed(4)+', '+Number(c.lon).toFixed(4):'')+'</span><br>'+(c.lat!=null?'<a href="#lat='+c.lat+'&lon='+c.lon+'&z=14" style="color:#78efda">Ver en el mapa</a> · ':'')+'<a href="./casos.html" style="color:#78efda">Abrir caso</a></div>'
+      })
+      html+='<a href="./casos.html?nuevo=1" target="_blank" rel="noopener" style="color:#78efda">＋ Nuevo caso</a>'
+      body.innerHTML=html
+      if(cs.length&&cs[0].lat!=null){map.setView([cs[0].lat,cs[0].lon],Math.max(map.getZoom(),12))}
+    }
+
+    function showSearch(){
+      body.innerHTML='<div>Buscar lugar (ciudad, dirección o lat, lon):</div><input id="ojo-q" placeholder="Ej.: Miami, FL" style="width:100%;box-sizing:border-box;margin:6px 0;padding:8px;border-radius:8px;border:1px solid #406479;background:#123347;color:#edfaff;font:14px system-ui"><button id="ojo-go" style="'+CSS+'">Buscar y centrar</button> <button id="ojo-back" style="'+CSS+'">Volver</button>'
+      body.querySelector('#ojo-back').onclick=()=>{body.innerHTML='Mueve el mapa y pulsa «Cámaras cerca», o busca un lugar. Pulsa «Ruta y tarifa» para calcular un viaje en coche. Los casos guardados aparecen con pin rojo.'}
+      const go=async()=>{
+        const q=body.querySelector('#ojo-q').value.trim();if(!q)return
+        let la,lo;const m=q.replace(/;/g,' ').trim().split(/\s*,\s*|\s+/)
+        if(m.length===2&&!isNaN(parseFloat(m[0]))&&!isNaN(parseFloat(m[1]))){la=parseFloat(m[0]);lo=parseFloat(m[1])}
+        else{
+          body.querySelector('#ojo-go').textContent='Buscando…'
+          try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q),{headers:{'Accept':'application/json'}});const j=await r.json();if(!j.length)throw 0;la=parseFloat(j[0].lat);lo=parseFloat(j[0].lon)}catch(e){body.querySelector('#ojo-go').textContent='No encontrado';return}
+        }
+        map.setView([la,lo],13)
+        L.circleMarker([la,lo],{radius:8,color:'#007877',fillColor:'#007877',fillOpacity:.75}).addTo(map).bindPopup(esc(q)).openPopup()
+      }
+      body.querySelector('#ojo-go').onclick=go
+      body.querySelector('#ojo-q').onkeydown=e=>{if(e.key==='Enter')go()}
+    }
+
+
+    // ---- Ruta en coche, tiempo y tarifa estimada (OSRM + OpenStreetMap, sin Google) ----
+    const routeL=L.layerGroup().addTo(map)
+    const TARIFA_INI={base:3.5,km:1.2,min:0.35,minimo:8}
+    const INP='width:100%;box-sizing:border-box;margin:4px 0;padding:8px;border-radius:8px;border:1px solid #406479;background:#123347;color:#edfaff;font:13px system-ui'
+    const LBL='display:block;font-size:12px;color:#9fc4d6;margin-top:6px'
+    function esModificador(m){return {left:'a la izquierda',right:'a la derecha','slight left':'ligeramente a la izquierda','slight right':'ligeramente a la derecha','sharp left':'cerrada a la izquierda','sharp right':'cerrada a la derecha',straight:'de frente',uturn:'en U'}[m]||''}
+    function pasoTexto(s){
+      const t=s.maneuver&&s.maneuver.type,mod=esModificador(s.maneuver&&s.maneuver.modifier)
+      const n=s.name?' por '+s.name:''
+      switch(t){
+        case 'depart': return 'Sal de '+(s.name||'el origen')
+        case 'arrive': return 'Llega a tu destino'
+        case 'turn': return ('Gira '+mod).trim()+n
+        case 'new name': return ('Continúa'+n).trim()
+        case 'continue': return ('Sigue recto'+n).trim()
+        case 'merge': return ('Incorpórate '+mod+n).trim()
+        case 'on ramp': return ('Toma la rampa '+mod+n).trim()
+        case 'off ramp': return ('Toma la salida '+mod+n).trim()
+        case 'fork': return ('Mantente '+mod+n).trim()
+        case 'roundabout': case 'rotary': return ('En la rotonda, toma la salida '+((s.maneuver&&s.maneuver.exit)||1)+n).trim()
+        case 'end of road': return ('Al final de la vía, gira '+mod+n).trim()
+        default: return s.name?('Sigue'+n):'Continúa'
+      }
+    }
+    function fmtDist(m){return m>=1000?(m/1000).toFixed(1).replace('.',',')+' km':Math.round(m)+' m'}
+    function fmtDur(sec){const min=Math.max(1,Math.round(sec/60));if(min<60)return min+' min';const h=Math.floor(min/60),r=min%60;return h+' h'+(r?' '+r+' min':'')}
+    function parseLatLon(q){const m=q.replace(/;/g,' ').trim().split(/\s*,\s*|\s+/);if(m.length===2&&!isNaN(parseFloat(m[0]))&&!isNaN(parseFloat(m[1])))return {lat:parseFloat(m[0]),lon:parseFloat(m[1]),label:q};return null}
+    async function geocodificar(q){
+      const p=parseLatLon(q);if(p)return p
+      const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=es&q='+encodeURIComponent(q),{headers:{'Accept':'application/json'}})
+      const j=await r.json();if(!j||!j.length)throw new Error('No encontré «'+q+'». Prueba con ciudad, dirección o lat, lon.')
+      return {lat:parseFloat(j[0].lat),lon:parseFloat(j[0].lon),label:j[0].display_name||q}
+    }
+    function showRoute(){
+      body.innerHTML='<div>Ruta en coche, tiempo de viaje y tarifa estimada de taxi (mapa OpenStreetMap, sin Google).</div>'
+        +'<label for="ojo-origen" style="'+LBL+'">Desde (origen)</label>'
+        +'<input id="ojo-origen" placeholder="Ej.: Miami, FL" style="'+INP+'">'
+        +'<button id="ojo-origen-centro" style="'+CSS+'font-size:12px;padding:5px 8px">Usar centro del mapa</button>'
+        +'<label for="ojo-destino" style="'+LBL+'">Hasta (destino)</label>'
+        +'<input id="ojo-destino" placeholder="Ej.: Aeropuerto de Miami" style="'+INP+'">'
+        +'<div style="margin-top:6px"><button id="ojo-ruta-go" style="'+CSS+'">🚕 Calcular ruta</button> <button id="ojo-ruta-back" style="'+CSS+'">Volver</button></div>'
+        +'<div id="ojo-ruta-out" style="margin-top:8px;font-size:13px"></div>'
+      const out=body.querySelector('#ojo-ruta-out')
+      body.querySelector('#ojo-origen-centro').onclick=()=>{const c=map.getCenter();body.querySelector('#ojo-origen').value=c.lat.toFixed(5)+', '+c.lng.toFixed(5)}
+      body.querySelector('#ojo-ruta-back').onclick=()=>{body.innerHTML='Mueve el mapa y pulsa «Cámaras cerca», o busca un lugar. Pulsa «Ruta y tarifa» para calcular un viaje en coche. Los casos guardados aparecen con pin rojo.'}
+      const go=async()=>{
+        const qa=body.querySelector('#ojo-origen').value.trim(),qb=body.querySelector('#ojo-destino').value.trim()
+        if(!qa||!qb){out.textContent='Escribe el origen y el destino.';return}
+        const btn=body.querySelector('#ojo-ruta-go');btn.disabled=true;btn.textContent='Calculando…'
+        out.textContent='Buscando lugares y calculando la ruta…'
+        try{
+          const [o,d]=await Promise.all([geocodificar(qa),geocodificar(qb)])
+          const url='https://router.project-osrm.org/route/v1/driving/'+o.lon+','+o.lat+';'+d.lon+','+d.lat+'?overview=full&geometries=geojson&steps=true&alternatives=false'
+          const jr=await fetch(url);const j=await jr.json()
+          if(j.code!=='Ok'||!j.routes||!j.routes.length)throw new Error('No se pudo calcular la ruta en coche entre esos puntos.')
+          const r=j.routes[0]
+          routeL.clearLayers()
+          const line=L.polyline(r.geometry.coordinates.map(c=>[c[1],c[0]]),{color:'#78efda',weight:6,opacity:.92}).addTo(routeL)
+          L.circleMarker([o.lat,o.lon],{radius:8,color:'#0b6b5f',fillColor:'#78efda',fillOpacity:1,weight:2}).addTo(routeL).bindPopup('<b>Origen</b><br>'+esc(o.label))
+          L.circleMarker([d.lat,d.lon],{radius:8,color:'#8a2b2b',fillColor:'#ff7a7a',fillOpacity:1,weight:2}).addTo(routeL).bindPopup('<b>Destino</b><br>'+esc(d.label))
+          map.fitBounds(line.getBounds(),{padding:[45,45]})
+          const km=r.distance/1000,min=r.duration/60
+          const steps=((r.legs&&r.legs[0]&&r.legs[0].steps)||[])
+          const pasos=steps.map(s=>'<li style="margin:3px 0">'+esc(pasoTexto(s))+(s.distance>0?' <span style="color:#9fc4d6">('+fmtDist(s.distance)+')</span>':'')+'</li>').join('')
+          out.innerHTML='<div style="background:#0a1c28;border:1px solid #285064;border-radius:10px;padding:10px">'
+            +'<div><b style="color:#78efda;font-size:16px">'+fmtDur(r.duration)+'</b> · '+fmtDist(r.distance)+'</div>'
+            +'<div style="color:#9fc4d6;font-size:12px;margin:2px 0 6px">Ruta en coche · tiempo estimado sin tráfico en vivo</div>'
+            +'<div style="color:#9fc4d6;font-size:12px">Tarifa estimada de taxi (puedes ajustar la tarifa):</div>'
+            +'<div style="display:flex;gap:4px;margin:5px 0"><div style="flex:1"><span style="font-size:11px;color:#9fc4d6">Base $</span><input id="ojo-t-base" type="number" step="0.1" min="0" value="'+TARIFA_INI.base+'" style="'+INP+'padding:5px;margin:2px 0"></div>'
+            +'<div style="flex:1"><span style="font-size:11px;color:#9fc4d6">Por km $</span><input id="ojo-t-km" type="number" step="0.1" min="0" value="'+TARIFA_INI.km+'" style="'+INP+'padding:5px;margin:2px 0"></div>'
+            +'<div style="flex:1"><span style="font-size:11px;color:#9fc4d6">Por min $</span><input id="ojo-t-min" type="number" step="0.05" min="0" value="'+TARIFA_INI.min+'" style="'+INP+'padding:5px;margin:2px 0"></div></div>'
+            +'<div id="ojo-total" style="font-weight:700;color:#edfaff"></div>'
+            +'<div style="color:#9fc4d6;font-size:11px">Tarifa de ejemplo en dólares; ajústala a la de tu ciudad.</div></div>'
+            +(pasos?'<details style="margin-top:8px"><summary style="cursor:pointer;color:#78efda">Indicaciones ('+steps.length+' pasos)</summary><ol style="margin:6px 0 0 18px;padding:0;font-size:12px">'+pasos+'</ol></details>':'')
+            +'<div style="color:#9fc4d6;font-size:11px;margin-top:6px">Ruta: OSRM con datos de OpenStreetMap.</div>'
+          const calc=()=>{const b=parseFloat(out.querySelector('#ojo-t-base').value)||0,k=parseFloat(out.querySelector('#ojo-t-km').value)||0,m=parseFloat(out.querySelector('#ojo-t-min').value)||0;const sub=b+k*km+m*min;const tot=Math.max(TARIFA_INI.minimo,sub);out.querySelector('#ojo-total').textContent='Total estimado: US$ '+tot.toFixed(2)+(tot>sub?' (mínimo)':'')+'  ·  '+km.toFixed(1).replace('.',',')+' km, '+Math.max(1,Math.round(min))+' min'}
+          ['#ojo-t-base','#ojo-t-km','#ojo-t-min'].forEach(id=>out.querySelector(id).addEventListener('input',calc))
+          calc()
+        }catch(e){out.innerHTML='<div style="color:#ffd6d6">'+(e&&e.message?esc(e.message):'No se pudo calcular la ruta.')+'</div>'}
+        finally{const b=body.querySelector('#ojo-ruta-go');if(b){b.disabled=false;b.textContent='🚕 Calcular ruta'}}
+      }
+      body.querySelector('#ojo-ruta-go').onclick=go
+      body.querySelector('#ojo-origen').onkeydown=e=>{if(e.key==='Enter')go()}
+      body.querySelector('#ojo-destino').onkeydown=e=>{if(e.key==='Enter')go()}
+    }
+    // Abrir ruta desde un enlace: #ruta=Origen|Destino
+    function rutaDesdeURL(){
+      const hp=new URLSearchParams((location.hash||'').replace(/^#/,''));
+      const sp=new URLSearchParams(location.search);
+      let raw=hp.get('ruta')||sp.get('ruta');if(!raw)return
+      const parts=String(raw).split('|');if(parts.length<2)return
+      showRoute();body.querySelector('#ojo-origen').value=parts[0].trim();body.querySelector('#ojo-destino').value=parts[1].trim();body.querySelector('#ojo-ruta-go').click()
+    }
+    window.addEventListener('hashchange',rutaDesdeURL)
+
+    const toggle=document.createElement('button')
+    toggle.textContent='☰ Funciones'
+    toggle.style.cssText='position:fixed;left:12px;top:62px;z-index:2147483645;display:none;background:#78efda;color:#082436;border:0;border-radius:999px;padding:8px 12px;font:bold 13px system-ui;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.3)'
+    toggle.onclick=()=>{panel.style.display='block';toggle.style.display='none'}
+    document.body.append(toggle)
+    const bar=document.createElement('div')
+    bar.style.cssText='display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px'
+    ;[['🌍 Mundo',()=>map.setView([20,0],2)],['🔍 Buscar lugar',showSearch],['📷 Cámaras cerca',showCams],['📁 Mis casos',showCases],['🚕 Ruta y tarifa',showRoute],['✕',()=>{panel.style.display='none';toggle.style.display='block'}]].forEach(([label,fn])=>{const b=document.createElement('button');b.textContent=label;b.style.cssText='background:#78efda;color:#082436;border:0;border-radius:9px;padding:7px 9px;font:bold 12px system-ui;cursor:pointer';b.onclick=fn;bar.append(b)})
+    panel.prepend(bar)
+    const nav=document.createElement('div')
+    nav.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:12px'
+    ;[['Cámaras','./vias.html'],['Búsqueda mundial','./mundial.html'],['Buscar por foto','./foto.html'],['Casos','./casos.html']].forEach(([label,href])=>{const a=document.createElement('a');a.href=href;a.textContent=label;a.style.cssText='color:#78efda;text-decoration:none;background:#0d2534;border:1px solid #285064;border-radius:8px;padding:5px 8px';nav.append(a)})
+    panel.append(nav)
+
+    // Si la URL pide un caso o coordenadas, dibujar casos al cargar
+    window.addEventListener('hashchange',drawCases)
+  rutaDesdeURL()
+  }
+})();
+
+</script>
 </body>
 </html>

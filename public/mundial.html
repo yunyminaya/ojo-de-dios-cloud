@@ -1,0 +1,72 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Búsqueda mundial · Ojo de Dios</title>
+<link rel="stylesheet" href="./ojo.css">
+<header class="ojo-header"><a class="ojo-brand" href="./"><i></i>Ojo de Dios</a><nav class="ojo-nav"><a href="./">Mapa</a><a href="./vias.html">Cámaras</a><a href="./mundial.html" class="active">Búsqueda mundial</a><a href="./foto.html">Buscar por foto</a><a href="./casos.html">Casos</a></nav></header><main class="ojo-wrap"><h1>Búsqueda mundial de una persona</h1>
+<p>Escribe los datos y esta página arma las búsquedas en fuentes públicas y avisos oficiales de varios países. No es una base privada ni hace reconocimiento facial o de iris: solo abre consultas públicas para que las revises o las revise un agente.</p>
+<label for="nombre">Nombre y apellidos</label><input id="nombre" placeholder="Ej.: María López">
+<div class="row">
+<div><label for="lugar">Ciudad y país</label><input id="lugar" placeholder="Ej.: Miami, EE. UU."></div>
+<div><label for="edad">Edad</label><input id="edad" inputmode="numeric" placeholder="Ej.: 34"></div>
+<div><label for="fecha">Última vez vista</label><input id="fecha" type="date"></div>
+</div>
+<label for="notas">Señas o contexto (opcional)</label><input id="notas" placeholder="Ropa, vehículo, idioma, lugar de trabajo…">
+<button id="go">Crear búsqueda mundial</button>
+<p><small>Consejo: si no hay resultados, repite con el idioma del país (missing, desaparecido, disparu, vermisst, scomparso) y con variantes del nombre.</small></p>
+<div id="out" hidden></div>
+<div class="warn">Si la persona está en peligro o es un menor: llama primero al 911 en Estados Unidos o al número de emergencias del país, y entrega la pista a la policía. No publiques direcciones privadas ni datos sensibles.</div>
+<p><small>Los enlaces abren sitios de terceros (Google, Bing, redes sociales y registros oficiales) en una pestaña nueva. Revisa cada resultado: una cara o un nombre parecido no confirma una identidad.</small></p>
+</main>
+<script>
+const $=s=>document.querySelector(s)
+const terms=[['Español','desaparecido'],['Inglés','missing'],['Portugués','desaparecido'],['Francés','disparu'],['Alemán','vermisst'],['Italiano','scomparso']]
+const months={'01':'enero','02':'febrero','03':'marzo','04':'abril','05':'mayo','06':'junio','07':'julio','08':'agosto','09':'septiembre','10':'octubre','11':'noviembre','12':'diciembre'}
+function fechaTexto(v){if(!v)return'';const[y,m,d]=v.split('-');return `${Number(d)} de ${months[m]||m} de ${y}`}
+function enc(s){return encodeURIComponent(s)}
+function build(){
+ const nombre=$('#nombre').value.trim(); if(!nombre){$('#nombre').focus();return}
+ const lugar=$('#lugar').value.trim(),edad=$('#edad').value.trim(),notas=$('#notas').value.trim(),fecha=fechaTexto($('#fecha').value)
+ const base=[nombre,lugar,edad?edad+' años':'',notas,fecha].filter(Boolean).join(' ')
+ const out=$('#out'); out.hidden=false; out.innerHTML=''
+ function card(title,desc,links){
+  const c=document.createElement('div');c.className='card'
+  c.innerHTML='<h3></h3><p></p><div class="links"></div>'
+  c.querySelector('h3').textContent=title;c.querySelector('p').textContent=desc
+  const box=c.querySelector('.links')
+  for(const [label,url] of links){const a=document.createElement('a');a.textContent=label;a.href=url;a.target='_blank';a.rel='noopener noreferrer';box.append(a)}
+  out.append(c)
+ }
+ card('Buscadores generales','Prueba el nombre entre comillas y con la palabra «desaparecido» o «missing».',[
+  ['Google',`https://www.google.com/search?q=${enc('"'+nombre+'" '+(lugar||'')+' (desaparecido OR missing)')}`],
+  ['Google Noticias',`https://news.google.com/search?q=${enc('"'+nombre+'" '+(lugar||''))}`],
+  ['Bing',`https://www.bing.com/search?q=${enc('"'+nombre+'" '+(lugar||'')+' (desaparecido OR missing)')}`],
+  ['Buscar por foto',`/foto.html`]])
+ card('Avisos oficiales internacionales','INTERPOL publica las Notificaciones Amarillas (menores desaparecidos o personas vulnerables); en EE. UU. están NamUs y NCMEC.',[
+  ['INTERPOL (Google)',`https://www.google.com/search?q=${enc('site:interpol.int "Yellow Notice" "'+nombre+'"')}`],
+  ['Interpol.int',`https://www.interpol.int/en/How-we-work/Notices/Yellow-Notices`],
+  ['NamUs · EE. UU.',`https://www.google.com/search?q=${enc('site:namus.gov "'+nombre+'" '+(lugar||''))}`],
+  ['NCMEC · menores',`https://www.google.com/search?q=${enc('site:missingkids.org "'+nombre+'"')}`]])
+ card('Otros registros y prensa','Registros de EE. UU., Reino Unido y Europa, y búsqueda en redes públicas.',[
+  ['Charley Project',`https://www.google.com/search?q=${enc('site:charleyproject.org "'+nombre+'"')}`],
+  ['Missing People UK',`https://www.google.com/search?q=${enc('site:missingpeople.org.uk "'+nombre+'"')}`],
+  ['AMBER Alert Europe',`https://www.google.com/search?q=${enc('site:amberalert.eu "'+nombre+'"')}`],
+  ['X',`https://x.com/search?q=${enc('"'+nombre+'" '+(lugar||'')+' (desaparecido OR missing)')}`],
+  ['TikTok',`https://www.tiktok.com/search?q=${enc('"'+nombre+'" '+(lugar||'')+' desaparecido')}`],
+  ['Facebook',`https://www.facebook.com/search/top?q=${enc('"'+nombre+'" '+(lugar||'')+' desaparecido')}`]])
+ card('En otros idiomas','Cambia «desaparecido» por la palabra local y busca el nombre tal como se escribe en ese país.',terms.map(([l,t])=>[l,`https://www.google.com/search?q=${enc('"'+nombre+'" '+(lugar||'')+' '+t)}`]))
+ card('Latinoamérica, España y el mundo','Prueba con instituciones locales (Alerta Amber, Comisión de Búsqueda, Fiscalía, Policía) y organizaciones internacionales.',[
+  ['Alerta Amber',`https://www.google.com/search?q=${enc('"'+nombre+'" Alerta Amber '+(lugar||''))}`],
+  ['Comisión de Búsqueda',`https://www.google.com/search?q=${enc('"'+nombre+'" "Comisión de Búsqueda" '+(lugar||''))}`],
+  ['Fiscalía / Policía',`https://www.google.com/search?q=${enc('"'+nombre+'" (Fiscalía OR Policía OR Interpol) '+(lugar||'')+' desaparecid')}`],
+  ['Cruz Roja · Family Links',`https://familylinks.icrc.org/`],
+  ['Global Missing Kids',`https://globalmissingkids.org/`],
+  ['Missing Children Europe',`https://missingchildreneurope.eu/`]])
+ card('Texto de la búsqueda','Copia esta consulta para pegarla en cualquier buscador o pasarla a un agente.',[['Copiar consulta',`https://www.google.com/search?q=${enc(base+' '+terms[0][1])}`]])
+ const copy=document.createElement('button');copy.textContent='Copiar consulta';copy.type='button';copy.style.width='auto'
+ copy.onclick=async()=>{try{await navigator.clipboard.writeText(base+' desaparecido');copy.textContent='Copiado ✓'}catch(e){copy.textContent='Selecciona el texto y cópialo'}}
+ out.querySelector('.card:last-child .links').replaceChildren(copy)
+ out.scrollIntoView({behavior:'smooth',block:'start'})
+}
+$('#go').onclick=build
+for(const id of ['#nombre','#lugar','#edad','#fecha','#notas'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter')build()})
+const p=new URLSearchParams(location.search),q=p.get('q')||p.get('nombre')
+if(q){$('#nombre').value=q;if(p.get('lugar'))$('#lugar').value=p.get('lugar');build()}
+</script></html>

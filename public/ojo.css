@@ -1,0 +1,52 @@
+:root{color-scheme:dark}
+html,body{margin:0;padding:0}
+body{background:linear-gradient(180deg,#081721 0,#071a28 280px);color:#edfaff;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+a{color:#78efda}
+.ojo-header{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:rgba(7,26,40,.96);border-bottom:1px solid #285064;padding:12px 16px;backdrop-filter:blur(8px)}
+.ojo-brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:18px;letter-spacing:-.3px;color:#edfaff;text-decoration:none}
+.ojo-brand i{width:11px;height:11px;border-radius:50%;background:#78efda;box-shadow:0 0 12px #78efda;display:inline-block;flex:none}
+.ojo-nav{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.ojo-nav a{font-size:13px;font-weight:600;text-decoration:none;color:#bad2df;padding:8px 12px;border-radius:999px;border:1px solid transparent}
+.ojo-nav a:hover{color:#edfaff;background:#0d2534}
+.ojo-nav a.active{background:#78efda;color:#082436}
+main.ojo-wrap{max-width:900px;margin:0 auto;padding:20px 16px 64px}
+h1{font-size:26px;line-height:1.2;letter-spacing:-.5px;margin:.2em 0 .3em}
+h2{font-size:20px;margin:0 0 6px}
+h3{font-size:16px;margin:0 0 4px}
+p{color:#bad2df;line-height:1.55}
+small{color:#9fc4d6}
+label{display:block;font-size:13px;color:#9fc4d6;margin-top:10px}
+input,select,textarea,button,.go{box-sizing:border-box;background:#123347;color:#edfaff;padding:12px;border:1px solid #406479;border-radius:10px;font:inherit;width:100%;margin:5px 0}
+button,.go{background:#78efda;color:#082436;cursor:pointer;font-weight:700;text-decoration:none;text-align:center;display:inline-block}
+button.ghost{background:#16445c;color:#edfaff;font-weight:600}
+button.danger{background:#5c2020;color:#ffd6d6;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+.card,section{background:#0d2534;border:1px solid #285064;border-radius:16px;padding:16px;margin:14px 0}
+.card h3{margin:0 0 4px}
+.card p{margin:4px 0;color:#a9c6d6;font-size:14px}
+.warn{background:#3a2a12;border:1px solid #8a6420;border-radius:12px;padding:12px;color:#ffe2a8;font-size:14px;margin:12px 0}
+.hidden{display:none}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#16445c;color:#8ff0dd}
+.badge.pista{background:#4a3a12;color:#ffe2a8}
+.badge.localizada{background:#12452a;color:#9ff5bf}
+.badge.pausado{background:#333;color:#ccc}
+.thumb{max-width:150px;max-height:180px;border-radius:12px;object-fit:cover;display:block;margin:0 0 10px}
+.head{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.grow{flex:1;min-width:200px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.actions a,.actions button{display:inline-block;width:auto;text-decoration:none;padding:9px 13px;border-radius:9px;font-size:14px;margin:0}
+.actions a{background:#16445c;color:#edfaff;font-weight:600}
+.log{background:#0a1c28;border-radius:10px;padding:8px 12px;margin-top:10px;font-size:14px}
+.log li{margin:4px 0}
+.meta{color:#a9c6d6;font-size:14px;margin:2px 0}
+.cams{margin-top:10px}
+.camrow{display:flex;gap:10px;align-items:flex-start;background:#0a1c28;border-radius:10px;padding:8px;margin:8px 0}
+.camrow img{width:120px;height:74px;object-fit:cover;border-radius:8px;background:#123347;flex:none}
+.links a{display:inline-block;margin:6px 8px 0 0;padding:8px 12px;background:#16445c;border-radius:9px;text-decoration:none;font-weight:600}
+.links a:hover{background:#1e5a78}
+ul{padding-left:20px}
+#view{width:100%;max-height:70vh;object-fit:contain;background:#0b2434;border-radius:12px}
+@media(max-width:620px){.row{grid-template-columns:1fr}.ojo-header{padding:10px 12px}.ojo-nav a{padding:6px 10px;font-size:12px}main.ojo-wrap{padding:16px 12px 56px}h1{font-size:23px}}
+
+iframe[title="Powered by Netlify"]{display:none!important}

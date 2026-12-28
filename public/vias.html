@@ -1,0 +1,54 @@
+<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Cámaras públicas · Ojo de Dios</title>
+<link rel="stylesheet" href="./ojo.css">
+<header class="ojo-header"><a class="ojo-brand" href="./"><i></i>Ojo de Dios</a><nav class="ojo-nav"><a href="./">Mapa</a><a href="./vias.html" class="active">Cámaras</a><a href="./mundial.html">Búsqueda mundial</a><a href="./foto.html">Buscar por foto</a><a href="./casos.html">Casos</a></nav></header><main class="ojo-wrap"><h1>Cámaras públicas del mundo</h1>
+<small id=count>Cargando catálogo…</small>
+<label for=zone>Estado o red</label><select id=zone aria-label=Zona></select>
+<label for=q>Buscar</label><input type=search id=q placeholder="Vía, cruce, ciudad o condado">
+<label for=road>Cámara</label><select id=road aria-label=Cámara></select>
+<p id=place></p>
+<p id=msg role=status>Elige una cámara o escribe para filtrar.</p><img id=view alt="Imagen de la cámara seleccionada" referrerpolicy="no-referrer" hidden><button id=refresh>Actualizar imagen</button>
+<p><small>Imágenes publicadas por agencias oficiales (Caltrans, WSDOT, FL511, 511GA, Illinois DOT, OHGO, TripCheck, NCDOT, Iowa DOT, MDOT, SCDOT, NDOT, ALGO, WisDOT, MoDOT, DelDOT, KYTC, SDDOT, MDT, Alaska DOT, MLIT de Japón, Fintraffic de Finlandia, DGT de España y LTA de Singapur), USGS, NOAA, Austin Mobility y Transport for London. Puede haber retrasos o cortes. Son cámaras públicas de carreteras, ríos y costas; no hay reconocimiento facial.</small></p>
+</main>
+<script>
+const zone=document.querySelector('#zone'),road=document.querySelector('#road'),pic=document.querySelector('#view'),count=document.querySelector('#count'),msg=document.querySelector('#msg'),q=document.querySelector('#q'),refresh=document.querySelector('#refresh'),place=document.querySelector('#place')
+let rows=[], byUrl=new Map(), pickUrl=null
+function show(){pic.hidden=true;refresh.disabled=!road.value;msg.textContent=road.value?'Consultando la cámara…':'Sin resultados';
+ const r=byUrl.get(road.value)
+ if(r&&r[3]!=null){place.innerHTML='Ubicación: '+r[3].toFixed(4)+', '+r[4].toFixed(4)+' · <a href="./#lat='+r[3]+'&lon='+r[4]+'&z=15" target="_blank" rel="noopener">Ver en el mapa</a>'}
+ else place.textContent=''
+ if(road.value)pic.src=road.value+'?t='+Date.now()}
+pic.onload=()=>{pic.hidden=false;msg.textContent=road.selectedOptions[0].text}
+pic.onerror=()=>msg.textContent='Imagen no disponible. Prueba otra cámara o actualiza.'
+refresh.onclick=show
+function remember(){const p=new URLSearchParams(location.search);p.set('zona',zone.value);if(q.value.trim())p.set('q',q.value.trim());else p.delete('q');if(road.value)p.set('cam',road.value);else p.delete('cam');p.delete('i');p.delete('lat');p.delete('lon');history.replaceState(null,'',location.pathname+'?'+p.toString())}
+road.onchange=()=>{remember();show()}
+function probeWorking(hits,done){if(!hits.length){done(null);return}const tryOne=i=>{if(i>=Math.min(hits.length,8)){done(null);return}const im=new Image();let fin=false;const t=setTimeout(()=>{if(fin)return;fin=true;tryOne(i+1)},4500);im.onload=()=>{if(fin)return;fin=true;clearTimeout(t);done(hits[i])};im.onerror=()=>{if(fin)return;fin=true;clearTimeout(t);tryOne(i+1)};im.src=hits[i][2]+'?t='+Date.now()};tryOne(0)}
+function filter(){const term=q.value.trim().toLowerCase();let hits=rows.filter(r=>r[0]===zone.value&&(!term||r[1].toLowerCase().includes(term)));if(pickUrl){const chosen=rows.find(r=>r[2]===pickUrl);if(chosen&&chosen[0]===zone.value)hits=[chosen,...hits.filter(r=>r[2]!==pickUrl)]}const shown=hits.slice(0,200);road.replaceChildren(...shown.map(([,n,u])=>new Option(n,u)));
+ if(hits.length>200)msg.textContent=hits.length+' coincidencias; mostrando 200. Afina la búsqueda.';
+ else if(!hits.length)msg.textContent='Sin resultados en esta zona.';
+ if(pickUrl){const opt=[...road.options].find(o=>o.value===pickUrl);if(opt){road.value=pickUrl;pickUrl=null;show();return}}
+ show()}
+function parseParams(){
+ const p=new URLSearchParams(location.search)
+ const zw=(p.get('zona')||p.get('state')||'').toLowerCase().trim()
+ if(zw){const opt=[...zone.options].find(o=>o.value.toLowerCase()===zw)||[...zone.options].find(o=>o.value.toLowerCase().includes(zw));if(opt)zone.value=opt.value}
+ q.value=p.get('q')||''
+ const pref=p.get('cam')
+ const la=parseFloat(p.get('lat')),lo=parseFloat(p.get('lon'))
+ if(!isNaN(la)&&!isNaN(lo)){let best=null,bd=Infinity;for(const r of rows){if(r[3]==null)continue;const dlat=(r[3]-la)*111.32,dlon=(r[4]-lo)*111.32*Math.cos(la*Math.PI/180),d=dlat*dlat+dlon*dlon;if(d<bd){bd=d;best=r}}if(best){zone.value=best[0];q.value='';pickUrl=best[2]}}
+ if(pref){const r=rows.find(x=>x[2]===pref);if(r){zone.value=r[0];pickUrl=pref}}
+ if(!pref&&isNaN(la)&&p.get('i')==null&&q.value.trim()){
+  const term=q.value.trim().toLowerCase();const hits=rows.filter(r=>r[0]===zone.value&&r[1].toLowerCase().includes(term)).slice(0,8)
+  if(hits.length>1){msg.textContent='Buscando una cámara disponible…';probeWorking(hits,r=>{if(r)pickUrl=r[2];filter()});
+   const i=parseInt(p.get('i')||'',10);if(!isNaN(i)&&i>=0){/* no */}return}
+ }
+ filter()
+ const i=parseInt(p.get('i')||'',10)
+ if(!isNaN(i)&&i>=0&&i<road.options.length){road.selectedIndex=i;show()}
+}
+fetch('vias.json').then(r=>r.json()).then(data=>{rows=data;for(const r of rows)byUrl.set(r[2],r);count.textContent=rows.length.toLocaleString('es-US')+' cámaras en el catálogo';
+ const zones=new Map();for(const r of rows)zones.set(r[0],(zones.get(r[0])||0)+1);
+ for(const [z,c] of [...zones].sort((a,b)=>a[0].localeCompare(b[0],'es')))zone.add(new Option(z+' ('+c.toLocaleString('es-US')+')',z));
+ parseParams()}).catch(()=>count.textContent='Error al cargar el catálogo')
+zone.onchange=()=>{q.value='';filter()};q.oninput=filter
+</script></html>

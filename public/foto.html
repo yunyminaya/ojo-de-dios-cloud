@@ -1,0 +1,16 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Buscar por foto · Ojo de Dios</title>
+<link rel="stylesheet" href="./ojo.css">
+<header class="ojo-header"><a class="ojo-brand" href="./"><i></i>Ojo de Dios</a><nav class="ojo-nav"><a href="./">Mapa</a><a href="./vias.html">Cámaras</a><a href="./mundial.html">Búsqueda mundial</a><a href="./foto.html" class="active">Buscar por foto</a><a href="./casos.html">Casos</a></nav></header><main class="ojo-wrap"><h1>Buscar por foto</h1><section>
+<label for="file">Vista previa privada</label><input id="file" type="file" accept="image/jpeg,image/png,image/webp"><button type="button" id="camBtn">📷 Tomar foto con la cámara del celular</button><input id="fileCam" type="file" accept="image/*" capture="environment" hidden><img hidden id="preview" alt="Foto seleccionada"><p id="status">La foto se queda en tu dispositivo. Para investigar con el agente, adjúntala en el chat de Unelora y escribe qué quieres saber.</p>
+<a class="go" href="https://lens.google.com/" rel="noopener noreferrer" target="_blank">Buscar con Google Lens ↗</a>
+<p>En Lens, selecciona la foto para enviarla a Google. Revisa las páginas donde aparece. Una cara parecida no confirma una identidad.</p>
+<form action="https://www.google.com/search" target="_blank" rel="noreferrer"><label for="q">Busca pistas en páginas públicas</label><input id="q" name="q" required placeholder="Texto, evento, lugar o nombre visible"><button>Buscar pistas en Google ↗</button></form></section>
+</main>
+<script>
+const file=document.querySelector('#file'),fileCam=document.querySelector('#fileCam'),pic=document.querySelector('#preview');
+function showFile(f){if(pic.src)URL.revokeObjectURL(pic.src);pic.hidden=true;if(f)pic.src=URL.createObjectURL(f)}
+file.onchange=()=>showFile(file.files[0]);
+fileCam.onchange=()=>showFile(fileCam.files[0]);
+document.querySelector('#camBtn').onclick=()=>fileCam.click();
+pic.onload=()=>pic.hidden=false;pic.onerror=()=>document.querySelector('#status').textContent='Prueba con una imagen JPG o PNG.';
+</script></html>
