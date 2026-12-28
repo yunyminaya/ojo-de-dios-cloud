@@ -66,6 +66,21 @@
       <p class="muted">Toca el mapa para fijar la recogida o el destino (según el botón que pulses). Rutas: OSRM · Direcciones: Photon/OpenStreetMap · Mapa: OpenStreetMap. Tiempo estimado sin tráfico en vivo. El pago se añade aparte.</p>
     </div>
   </div>
+  <section class="card" style="margin-top:14px" id="ganancias-conductor">
+    <h3>Ganancias del conductor · resumen anual (ejemplo demo)</h3>
+    <p class="muted">Lo que verá cada conductor al cierre del año, con el detalle de todo lo que se le pagó y lo que debe declarar al IRS.</p>
+    <table style="width:100%;border-collapse:collapse;font-size:14px">
+      <tbody>
+        <tr><td>Viajes completados</td><td style="text-align:right"><b>1,250</b></td></tr>
+        <tr><td>Tarifas brutas</td><td style="text-align:right"><b>US$ 18,420.50</b></td></tr>
+        <tr><td>Peajes cobrados</td><td style="text-align:right"><b>US$ 860.00</b></td></tr>
+        <tr><td>Propinas</td><td style="text-align:right"><b>US$ 1,240.30</b></td></tr>
+        <tr><td>Comisión de la plataforma (20%)</td><td style="text-align:right"><b>-US$ 3,684.10</b></td></tr>
+        <tr style="border-top:2px solid #285064"><td><b>Total neto pagado al conductor</b></td><td style="text-align:right"><b>US$ 16,836.70</b></td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:8px">📄 Al cierre del año se le entrega su resumen y su formulario del IRS: <b>1099-K</b> si el procesador le pagó más de US$ 20,000 y más de 200 transacciones; <b>1099-NEC</b> si se le pagaron US$ 2,000 o más en 2026. Todo ingreso se declara aunque no reciba formulario.</p>
+  </section>
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -132,7 +147,7 @@
       const s=Math.min(...lats)-0.01, n=Math.max(...lats)+0.01, w=Math.min(...lons)-0.01, e=Math.max(...lons)+0.01;
       if((n-s)>1.5 || (e-w)>1.5) return {count:0, ok:false};
       const q='[out:json][timeout:15];node["barrier"="toll_booth"]('+s+','+w+','+n+','+e+');out body;';
-      const r =await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)});
+      const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)});
       const j=await r.json();
       const booths=(j.elements||[]);
       let count=0;
@@ -227,7 +242,7 @@
       const d = dropCoord || await geocode(qb);
       pickCoord=o; dropCoord=d;
       setPickMarker(o); setDropMarker(d);
-      const url='https://router.project-osrm.org/route/v1/driving/'+o.lon+','+o.lat+';' +d.lon+','+d.lat+'?overview=full&geometries=geojson&steps=true&alternatives=false';
+      const url='https://router.project-osrm.org/route/v1/driving/'+o.lon+','+o.lat+';'+d.lon+','+d.lat+'?overview=full&geometries=geojson&steps=true&alternatives=false';
       const jr=await fetch(url); const j=await jr.json();
       if(j.code!=='Ok' || !j.routes || !j.routes.length) throw new Error('No se pudo calcular la ruta en coche entre esos puntos.');
       const r=j.routes[0];
@@ -264,7 +279,7 @@
         +'</div>'
         +'<div class="muted" style="margin-top:8px">Peaje automático (OpenStreetMap, casetas en la ruta): <b style="color:#edfaff">US$ '+tollAmt.toFixed(2)+'</b>'+(tollInfo.ok?(' · '+tollInfo.count+' caseta'+(tollInfo.count===1?'':'s')+' detectada'+(tollInfo.count===1?'':'s')):' · sin datos')+'</div>'
         +'<div id="total" style="font-weight:800;color:#edfaff;margin-top:6px"></div>'
-        +'<div class="muted" style="margin-top:6px">💳 Retención al pedir > cobro final al llegar · tarjeta guardada •••• 4242</div>'
+        +'<div class="muted" style="margin-top:6px">💳 Retención al pedir y cobro final al llegar · tarjeta guardada •••• 4242</div>'
         +'<div class="muted" style="margin-top:4px">🔒 Tarifa y peaje los fija la app; el conductor no puede cambiarlos. Si el conductor apaga el GPS, el viaje y el cobro se congelan y se avisa a administración.</div>'
         +'<button id="request" style="margin-top:8px">🚕 Pedir taxi</button>'
         +'<div id="trip-msg" style="margin-top:6px"></div>'
@@ -292,7 +307,7 @@
           // Retención (autorización) al pedir; el cobro final se hace al llegar al destino.
           const name=names[Math.floor(Math.random()*names.length)], car=cars[Math.floor(Math.random()*cars.length)];
           msg.innerHTML='<div class="trip"><b>Conductor asignado:</b> '+name+' · '+car+' · placa '+plate+'<br><span class="muted">Llega en unos '+Math.max(2,Math.round(min*0.25+2))+' min. Retención: US$ '+lastRoute.total.toFixed(2)+' (tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+'); se cobra al llegar al destino.</span></div>'
-            +'<button id="board-trip" style="margin-top:6px">▲ El cliente subió al carro · iniciar viaje</button>'
+            +'<button id="board-trip" style="margin-top:6px">▶ El cliente subió al carro · iniciar viaje</button>'
             +'<button class="ghost" id="cancel-trip" style="margin-top:6px">Cancelar viaje</button>';
           $('cancel-trip').onclick=()=>{ stopSim(); msg.innerHTML='<div class="muted">Viaje cancelado.</div>'; };
           $('board-trip').onclick=()=>{
@@ -318,7 +333,7 @@
               msg.appendChild(tipBox);
               const applyTip=(amount,label)=>{
                 const t=Math.round(amount*100)/100;
-                $('tip-res').innerHTML='� Propina de US$ '+t.toFixed(2)+' cobrada a tarjeta •••• 4242 ('+label+'). 100% para el conductor.';
+                $('tip-res').innerHTML='✅ Propina de US$ '+t.toFixed(2)+' cobrada a tarjeta •••• 4242 ('+label+'). 100% para el conductor.';
                 tipBox.querySelectorAll('.tip-btn').forEach(b=>b.disabled=true);
                 $('tip-custom').disabled=true;
               };
@@ -329,13 +344,13 @@
           if(!localStorage.getItem('taxiStripeDemo')) { localStorage.setItem('taxiStripeDemo','1'); }
         }, 1600);
       };
-    } catch(e){
+    } catch(e) {
       els.out.innerHTML='<div class="err">'+esc(e && e.message ? e.message : 'No se pudo calcular la ruta.')+'</div>';
     } finally { const b=$('go'); b.disabled=false; b.textContent='🚕 Calcular viaje'; }
   }
 
   function stepText(s){
-    const mods={left:'a la izquierda','right':'a la derecha','slight left':'ligeramente a la izquierda','slight right':'ligeramente a la derecha','sharp left':'cerrada a la izquierda','sharp right':'cerrada a la derecha',straight:'de frente',uturn:'en U'};
+    const mods={left:'a la izquierda',right:'a la derecha','slight left':'ligeramente a la izquierda','slight right':'ligeramente a la derecha','sharp left':'cerrada a la izquierda','sharp right':'cerrada a la derecha',straight:'de frente',uturn:'en U'};
     const t=s.maneuver&&s.maneuver.type, mod=mods[s.maneuver&&s.maneuver.modifier]||'', n=s.name?' por '+s.name:'';
     switch(t){
       case 'depart': return 'Sal de '+(s.name||'el origen');
@@ -368,7 +383,7 @@
   }
 
   $('go').onclick = compute;
-  [els.pick, els.drop].forEach(i=>i.addEventListener('{eydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); compute(); } }));
+  [els.pick, els.drop].forEach(i=>i.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); compute(); } }));
 
   // Enlace directo: taxi.html?pick=...&drop=...
   const sp = new URLSearchParams(location.search);
