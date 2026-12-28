@@ -25,7 +25,7 @@
   <!-- Title -->
   <div id="title-bar">
     <div class="title-glow"></div>
-    <h1><span class="title-logo brand-logo" data-logo-gaze data-logo-src="/logo.svg" aria-hidden="true"><img src="/logo.svg" alt="" /></span> <span>GOD'S EYE <span class="title-accent">VIEW</span></span></h1>
+    <h1><span class="title-logo brand-logo" data-logo-gaze data-logo-src="./logo.svg" aria-hidden="true"><img src="/logo.svg" alt="" /></span> <span>GOD'S EYE <span class="title-accent">VIEW</span></span></h1>
     <p class="subtitle">NO PLACE LEFT BEHIND</p>
   </div>
 
@@ -888,12 +888,31 @@
   <!-- Loading screen -->
   <div id="loading-screen">
     <div class="loader-content">
-      <span class="loader-logo brand-logo" data-logo-gaze data-logo-src="/logo.svg" aria-hidden="true"><img src="/logo.svg" alt="" /></span>
+      <span class="loader-logo brand-logo" data-logo-gaze data-logo-src="./logo.svg" aria-hidden="true"><img src="/logo.svg" alt="" /></span>
       <h2>GOD'S EYE <span class="title-accent">VIEW</span></h2>
       <p class="loader-status">Initializing photorealistic world...</p>
     </div>
   </div>
 
-  <script type="module" src="/src/main.js"></script>
+  <script type="module">
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2');
+    if (gl) {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      import('/src/main.js');
+    } else {
+      document.documentElement.lang = 'es';
+      document.body.innerHTML = `
+        <main style="position:fixed;inset:0;display:flex;flex-direction:column;background:#08151f;color:white;font:15px system-ui">
+          <div style="padding:14px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+            <strong>Ojo de Dios · Mapa 2D</strong>
+            <span style="color:#bad2df">El globo 3D requiere WebGL 2.</span>
+            <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener" style="color:#78e4ff;margin-left:auto">Buscar en OpenStreetMap ↗</a>
+          </div>
+          <iframe title="Mapa mundial interactivo" style="border:0;width:100%;flex:1"
+            src="https://www.openstreetmap.org/export/embed.html?bbox=-170,-65,170,75&amp;layer=mapnik"></iframe>
+        </main>`;
+    }
+  </script>
 </body>
 </html>
