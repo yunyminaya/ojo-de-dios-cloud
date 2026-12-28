@@ -904,14 +904,29 @@
       document.documentElement.lang = 'es';
       document.body.innerHTML = `
         <main style="position:fixed;inset:0;display:flex;flex-direction:column;background:#08151f;color:white;font:15px system-ui">
-          <div style="padding:14px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <header style="padding:14px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
             <strong>Ojo de Dios · Mapa 2D</strong>
             <span style="color:#bad2df">El globo 3D requiere WebGL 2.</span>
-            <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener" style="color:#78e4ff;margin-left:auto">Buscar en OpenStreetMap ↗</a>
-          </div>
-          <iframe title="Mapa mundial interactivo" style="border:0;width:100%;flex:1"
-            src="https://www.openstreetmap.org/export/embed.html?bbox=-170,-65,170,75&amp;layer=mapnik"></iframe>
+          </header>
+          <div id="flat-map" style="flex:1;width:100%;position:relative;color:#192d40;background:#aad3df"></div>
         </main>`;
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.append(css);
+      const script = document.createElement('script');
+      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.onload = () => {
+        const map = window.L.map('flat-map', {minZoom: 1}).setView([18, 0], 2);
+        window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>'
+        }).addTo(map);
+      };
+      script.onerror = () => {
+        document.getElementById('flat-map').textContent = 'Error al cargar el mapa. Vuelve a abrir la página.';
+      };
+      document.head.append(script);
     }
   </script>
 </body>
