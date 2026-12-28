@@ -85,6 +85,7 @@
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   let usUnit = false;
+  let gpsSimOff = false;
   function fmtDist(m){ if(usUnit){ const mi=m/1609.344; return mi<0.1 ? Math.round(m*3.28084)+' ft' : mi.toFixed(1).replace('.',',')+' mi'; } return m>=1000 ? (m/1000).toFixed(1).replace('.',',')+' km' : Math.round(m)+' m'; }
   function fmtDur(s){ const min=Math.max(1,Math.round(s/60)); if(min<60) return min+' min'; const h=Math.floor(min/60), r=min%60; return 'h'.replace('h',h+' h')+(r?' '+r+' min':''); }
   function parseLatLon(q){ const m=q.replace(/;/g,' ').trim().split(/\s*,\s*|\s+/); if(m.length===2 && !isNaN(parseFloat(m[0])) && !isNaN(parseFloat(m[1])) && Math.abs(parseFloat(m[0]))<=90 && Math.abs(parseFloat(m[1]))<=180) return {lat:parseFloat(m[0]), lon:parseFloat(m[1]), label:q}; return null; }
@@ -113,7 +114,7 @@
   async function geocode(q){
     const p = parseLatLon(q); if(p) return p;
     const list = await suggest(q);
-    if(!list.length) throw new Error('No encontré «'+q+'». Prueba con ciudad, dirección o lat, lon.');
+    if(!list.length) throw new Error('No encontrancié «'+q+'». Prueba con ciudad, dirección o lat, lon.');
     return list[0];
   }
   async function reverse(lat, lon){
@@ -124,13 +125,13 @@
     }catch(e){}
     return {label:lat.toFixed(5)+', '+lon.toFixed(5), cc:''};
   }
-  function isUSCoords(lat,lon){ return lat>=24.5 && lat<=49.5 && lon>=-125 && lon===-66.5; }
+  function isUSCoords(lat,lon){ return lat>=24.5 && lat<=49.5 && lon>=-125 && lon<=-66.5; }
   async function detectToll(coords){
     try{
-      const lats=coords.map(c=>c[0]), lols=coords.map(c=>c[1]);
+      const lats=coords.map(c=>c[0]), lons=coords.map(c=>c[1]);
       const s=Math.min(...lats)-0.01, n=Math.max(...lats)+0.01, w=Math.min(...lons)-0.01, e=Math.max(...lons)+0.01;
       if((n-s)>1.5 || (e-w)>1.5) return {count:0, ok:false};
-      const q='[out:json][timeout:15];node["barrier"="toll_booth"]('+s+','+w+','+n'+','+e+');out body;';
+      const q='[out:json][timeout:15];node["barrier"="toll_booth"]('+s+','+w+','+n+','+e+');out body;';
       const r =await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)});
       const j=await r.json();
       const booths=(j.elements||[]);
@@ -215,7 +216,7 @@
   function stopSim(){ if(simTimer){ clearInterval(simTimer); simTimer=null; } if(carMarker){ carMarker.remove(); carMarker=null; } }
 
   async function compute(){
-    stopSim();
+    stopSim(); gpsSimOff=false;
     els.out.innerHTML='';
     const qa=els.pick.value.trim(), qb=els.drop.value.trim();
     if(!qa || !qb){ els.out.innerHTML='<div class="err">Escribe o elige la recogida y el destino.</div>'; return; }
@@ -226,7 +227,7 @@
       const d = dropCoord || await geocode(qb);
       pickCoord=o; dropCoord=d;
       setPickMarker(o); setDropMarker(d);
-      const url='https://router.project-osrm.org/route/v1/driving/'+o.lon+','+o.lat+';'+d.lon+','+d.lat+'?overview=full&geometries=geojson&steps=true&alternatives=false';
+      const url='https://router.project-osrm.org/route/v1/driving/'+o.lon+','+o.lat+';' +d.lon+','+d.lat+'?overview=full&geometries=geojson&steps=true&alternatives=false';
       const jr=await fetch(url); const j=await jr.json();
       if(j.code!=='Ok' || !j.routes || !j.routes.length) throw new Error('No se pudo calcular la ruta en coche entre esos puntos.');
       const r=j.routes[0];
@@ -255,15 +256,16 @@
         +'<div class="stat">'+fmtDur(r.duration)+' <span style="font-size:14px;color:#9fc4d6;font-weight:400">· '+fmtDist(r.distance)+'</span></div>'
         +'<div class="muted" style="margin-bottom:6px">Ruta en coche · tiempo estimado sin tráfico en vivo</div>'
         +'<div class="pill">Sin Google Maps</div>'
-        +'<div class="muted" style="margin-top:8px">Tarifa estimada de taxi (ajústala):</div>'
+        +'<div class="muted" style="margin-top:8px">Tarifa oficial automática (bloqueada; el conductor no la puede cambiar):</div>'
         +'<div class="fare-row">'
-        +'<div><label for="t-base">Base $</label><input id="t-base" type="number" step="0.1" min="0" value="'+TARIFA.base+'"></div>'
-        +'<div><label for="t-km">Por '+(us?'milla':'km')+' $</label><input id="t-km" type="number" step="0.1" min="0" value="'+(us?(Math.round(TARIFA.km*1.60934*100)/100):TARIFA.km)+'"></div>'
-        +'<div><label for="t-min">Por min $</label><input id="t-min" type="number" step="0.05" min="0" value="'+TARIFA.min+'"></div>'
+        +'<div><label for="t-base">Base $</label><input id="t-base" type="number" disabled step="0.1" min="0" value="'+TARIFA.base+'"></div>'
+        +'<div><label for="t-km">Por '+(us?'milla':'km')+' $</label><input id="t-km" type="number" disabled step="0.1" min="0" value="'+(us?(Math.round(TARIFA.km*1.60934*100)/100):TARIFA.km)+'"></div>'
+        +'<div><label for="t-min">Por min $</label><input id="t-min" type="number" disabled step="0.05" min="0" value="'+TARIFA.min+'"></div>'
         +'</div>'
         +'<div class="muted" style="margin-top:8px">Peaje automático (OpenStreetMap, casetas en la ruta): <b style="color:#edfaff">US$ '+tollAmt.toFixed(2)+'</b>'+(tollInfo.ok?(' · '+tollInfo.count+' caseta'+(tollInfo.count===1?'':'s')+' detectada'+(tollInfo.count===1?'':'s')):' · sin datos')+'</div>'
         +'<div id="total" style="font-weight:800;color:#edfaff;margin-top:6px"></div>'
         +'<div class="muted" style="margin-top:6px">💳 Cobro automático al subir el cliente · tarjeta guardada •••• 4242</div>'
+        +'<div class="muted" style="margin-top:4px">🔒 Tarifa y peaje los fija la app; el conductor no puede cambiarlos. Si el conductor apaga el GPS, el viaje y el cobro se congelan y se avisa a administración.</div>'
         +'<button id="request" style="margin-top:8px">🚕 Pedir taxi</button>'
         +'<div id="trip-msg" style="margin-top:6px"></div>'
         +'</div>'
@@ -294,6 +296,18 @@
           $('cancel-trip').onclick=()=>{ stopSim(); msg.innerHTML='<div class="muted">Viaje cancelado.</div>'; };
           $('board-trip').onclick=()=>{
             msg.innerHTML='<div class="trip"><b>💳 Cobro automático realizado:</b> US$ '+lastRoute.total.toFixed(2)+' a tarjeta •••• 4242 al subir el cliente.<br><span class="muted">Desglose: tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+'. El conductor no tocó el cobro.</span></div><div class="muted" style="margin-top:6px">🚗 Viaje en curso hacia el destino…</div>';
+            const gpsBtn='<button class="ghost" id="gps-toggle" style="margin-top:6px">📡 Simular GPS apagado</button><div id="gps-warn" class="muted" style="margin-top:4px">GPS del conductor: activo ✅</div>';
+            msg.innerHTML+=gpsBtn;
+            $('gps-toggle').onclick=()=>{
+              const w=$('gps-warn');
+              if(!gpsSimOff){
+                gpsSimOff=true; $('gps-toggle').textContent='📡 Reactivar GPS del conductor';
+                w.innerHTML='<span style="color:#ffd6d6;font-weight:700">⚠ GPS apagado: viaje y cobro congelados. Se avisó a administración; no se suma ningún monto mientras esté apagado.</span>';
+              } else {
+                gpsSimOff=false; $('gps-toggle').textContent='📡 Simular GPS apagado';
+                w.innerHTML='GPS del conductor: activo ✅ — el viaje y el cobro siguen igual.';
+              }
+            };
             startSim(()=>{ msg.innerHTML+='<div class="trip" style="margin-top:6px"><b>🏁 Llegó al destino.</b> Recibo final: US$ '+lastRoute.total.toFixed(2)+' (tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+').</div>'; });
           };
           if(!localStorage.getItem('taxiStripeDemo')) { localStorage.setItem('taxiStripeDemo','1'); }
@@ -330,6 +344,7 @@
     carMarker = L.circleMarker(path[0],{radius:8,color:'#082436',fillColor:'#ffd166',fillOpacity:1,weight:3}).addTo(map).bindPopup('Tu conductor (simulado para la demo)');
     let idx=0;
     simTimer=setInterval(()=>{
+      if(gpsSimOff) return;
       idx+=1;
       if(idx>=path.length){ clearInterval(simTimer); simTimer=null; if(typeof onEnd==='function') onEnd(); return; }
       carMarker.setLatLng(path[idx]);
