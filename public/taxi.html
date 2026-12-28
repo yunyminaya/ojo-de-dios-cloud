@@ -38,7 +38,7 @@
 </header>
 <main class="ojo-wrap">
   <h1>Taxi sin Google</h1>
-  <p>El mapa, las direcciones, la ruta y el tiempo se calculan con datos abiertos de <strong>OpenStreetMap</strong> (Leaflet + Photon + OSRM). No usa Google Maps ni necesita clave.</p>
+  <p>El mapa, las direcciones, la ruta, el peaje automático y el cobro se calculan con datos abiertos de <strong>OpenStreetMap</strong> (Leaflet + Photon + OSRM). En EE. UU. se mide en millas y el resto en kilómetros. No usa Google Maps ni necesita clave: el cliente paga automáticamente al subir al carro y el conductor no escribe nada.</p>
   <div class="taxi-grid">
     <section class="card" style="margin:0">
       <h3>Pide tu viaje</h3>
@@ -84,7 +84,8 @@
   const TARIFA = { base: 3.5, km: 1.2, min: 0.35, minimo: 8 };
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-  function fmtDist(m){ return m>=1000 ? (m/1000).toFixed(1).replace('.',',')+' km' : Math.round(m)+' m'; }
+  let usUnit = false;
+  function fmtDist(m){ if(usUnit){ const mi=m/1609.344; return mi<0.1 ? Math.round(m*3.28084)+' ft' : mi.toFixed(1).replace('.',',')+' mi'; } return m>=1000 ? (m/1000).toFixed(1).replace('.',',')+' km' : Math.round(m)+' m'; }
   function fmtDur(s){ const min=Math.max(1,Math.round(s/60)); if(min<60) return min+' min'; const h=Math.floor(min/60), r=min%60; return 'h'.replace('h',h+' h')+(r?' '+r+' min':''); }
   function parseLatLon(q){ const m=q.replace(/;/g,' ').trim().split(/\s*,\s*|\s+/); if(m.length===2 && !isNaN(parseFloat(m[0])) && !isNaN(parseFloat(m[1])) && Math.abs(parseFloat(m[0]))<=90 && Math.abs(parseFloat(m[1]))<=180) return {lat:parseFloat(m[0]), lon:parseFloat(m[1]), label:q}; return null; }
 
@@ -99,14 +100,14 @@
       const j = await r.json();
       const feats = (j.features||[]).map(f=>({
         label: [f.properties.name, f.properties.street, f.properties.city, f.properties.state, f.properties.country].filter(Boolean).join(', '),
-        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]
+        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], cc: (f.properties.countrycode||'').toUpperCase()
       })).filter(x=>x.label);
       if(feats.length) return feats;
     }catch(e){}
     try{
-      const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=es&q='+encodeURIComponent(q), {headers:{'Accept':'application/json'}});
+      const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&accept-language=es&q='+encodeURIComponent(q), {headers:{'Accept':'application/json'}});
       const j = await r.json();
-      return j.map(x=>({label:x.display_name, lat:parseFloat(x.lat), lon:parseFloat(x.lon)}));
+      return j.map(x=>({label:x.display_name, lat:parseFloat(x.lat), lon:parseFloat(x.lon), cc:((x.address&&x.address.country_code)||'').toUpperCase()}));
     }catch(e){ return []; }
   }
   async function geocode(q){
@@ -119,9 +120,30 @@
     try{
       const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat='+lat+'&lon='+lon+'&accept-language=es',{headers:{'Accept':'application/json'}});
       const j = await r.json();
-      if(j && j.display_name) return j.display_name;
+      if(j && j.display_name) return {label:j.display_name, cc:((j.address&&j.address.country_code)||'').toUpperCase()};
     }catch(e){}
-    return lat.toFixed(5)+', '+lon.toFixed(5);
+    return {label:lat.toFixed(5)+', '+lon.toFixed(5), cc:''};
+  }
+  function isUSCoords(lat,lon){ return lat>=24.5 && lat<=49.5 && lon>=-125 && lon===-66.5; }
+  async function detectToll(coords){
+    try{
+      const lats=coords.map(c=>c[0]), lols=coords.map(c=>c[1]);
+      const s=Math.min(...lats)-0.01, n=Math.max(...lats)+0.01, w=Math.min(...lons)-0.01, e=Math.max(...lons)+0.01;
+      if((n-s)>1.5 || (e-w)>1.5) return {count:0, ok:false};
+      const q='[out:json][timeout:15];node["barrier"="toll_booth"]('+s+','+w+','+n'+','+e+');out body;';
+      const r =await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)});
+      const j=await r.json();
+      const booths=(j.elements||[]);
+      let count=0;
+      for(const b of booths){
+        const blat=b.lat, blon=b.lon; if(blat==null) continue;
+        for(let i=0;i<coords.length;i+=2){
+          const dlat=(coords[i][0]-blat)*111320, dlon=(coords[i][1]-blon)*111320*Math.cos(blat*Math.PI/180);
+          if(Math.sqrt(dlat*dlat+dlon*dlon)<400){ count++; break; }
+        }
+      }
+      return {count, ok:true};
+    }catch(err){ return {count:0, ok:false}; }
   }
 
   function wireAutocomplete(input, sugBox, which){
@@ -160,8 +182,9 @@
   map.on('click', async (e)=>{
     if(!pickMode) return;
     const lat=e.latlng.lat, lon=e.latlng.lng;
-    const label = await reverse(lat, lon);
-    const c = {lat, lon, label};
+    const rv = await reverse(lat, lon);
+    const label = rv.label;
+    const c = {lat, lon, label, cc:rv.cc};
     if(pickMode==='pick'){ pickCoord=c; els.pick.value=label; setPickMarker(c); $('pick-on-map').textContent='🗺️ Elegir recogida en el mapa'; }
     else { dropCoord=c; els.drop.value=label; setDropMarker(c); $('drop-on-map').textContent='🗺️ Elegir destino en el mapa'; }
     pickMode=null;
@@ -172,8 +195,8 @@
     els.out.innerHTML='<div class="muted">Buscando tu ubicación…</div>';
     navigator.geolocation.getCurrentPosition(async pos=>{
       const lat=pos.coords.latitude, lon=pos.coords.longitude;
-      const label=await reverse(lat,lon);
-      pickCoord={lat,lon,label}; els.pick.value=label; setPickMarker({lat,lon});
+      const rv=await reverse(lat,lon);
+      pickCoord={lat,lon,label:rv.label,cc:rv.cc}; els.pick.value=rv.label; setPickMarker({lat,lon});
       map.setView([lat,lon],15);
       els.out.innerHTML='<div class="muted">Recogida fijada en tu ubicación.</div>';
       $('go').click();
@@ -214,7 +237,18 @@
       L.circleMarker([d.lat,d.lon],{radius:8,color:'#8a2b2b',fillColor:'#ff7a7a',fillOpacity:1,weight:2}).addTo(routeLayer).bindPopup('<b>Destino</b><br>'+esc(d.label));
       map.fitBounds(line.getBounds(),{padding:[45,45]});
       const km=r.distance/1000, min=r.duration/60;
-      lastRoute = { o, d, km, min, coords };
+      let ccO=o.cc||'', ccD=d.cc||'';
+      if(!ccO && isUSCoords(o.lat,o.lon)) ccO='US';
+      if(!ccD && isUSCoords(d.lat,d.lon)) ccD='US';
+      const us = ccO==='US' || ccD==='US';
+      usUnit = us;
+      els.out.innerHTML='<div class="muted">Calculando peaje automático…</div>';
+      const tollInfo = await detectToll(coords);
+      const tollRate = us ? 2.75 : parseFloat(TARIFA.peajePais||'1.50');
+      const tollAmt = tollInfo.ok ? tollInfo.count * tollRate : 0;
+      const unitLabel = us ? 'mi' : 'km';
+      const distUnits = us ? km*0.621371 : km;
+      lastRoute = { o, d, km, min, coords, us, toll: tollAmt };
       const steps=((r.legs&&r.legs[0]&&r.legs[0].steps)||[]);
       els.out.innerHTML =
         '<div class="trip">'
@@ -224,10 +258,12 @@
         +'<div class="muted" style="margin-top:8px">Tarifa estimada de taxi (ajústala):</div>'
         +'<div class="fare-row">'
         +'<div><label for="t-base">Base $</label><input id="t-base" type="number" step="0.1" min="0" value="'+TARIFA.base+'"></div>'
-        +'<div><label for="t-km">Por km $</label><input id="t-km" type="number" step="0.1" min="0" value="'+TARIFA.km+'"></div>'
+        +'<div><label for="t-km">Por '+(us?'milla':'km')+' $</label><input id="t-km" type="number" step="0.1" min="0" value="'+(us?(Math.round(TARIFA.km*1.60934*100)/100):TARIFA.km)+'"></div>'
         +'<div><label for="t-min">Por min $</label><input id="t-min" type="number" step="0.05" min="0" value="'+TARIFA.min+'"></div>'
         +'</div>'
+        +'<div class="muted" style="margin-top:8px">Peaje automático (OpenStreetMap, casetas en la ruta): <b style="color:#edfaff">US$ '+tollAmt.toFixed(2)+'</b>'+(tollInfo.ok?(' · '+tollInfo.count+' caseta'+(tollInfo.count===1?'':'s')+' detectada'+(tollInfo.count===1?'':'s')):' · sin datos')+'</div>'
         +'<div id="total" style="font-weight:800;color:#edfaff;margin-top:6px"></div>'
+        +'<div class="muted" style="margin-top:6px">💳 Cobro automático al subir el cliente · tarjeta guardada •••• 4242</div>'
         +'<button id="request" style="margin-top:8px">🚕 Pedir taxi</button>'
         +'<div id="trip-msg" style="margin-top:6px"></div>'
         +'</div>'
@@ -237,9 +273,10 @@
 
       const calc=()=>{
         const b=parseFloat($('t-base').value)||0, k=parseFloat($('t-km').value)||0, m=parseFloat($('t-min').value)||0;
-        const sub=b+k*km+m*min, tot=Math.max(TARIFA.minimo, sub);
-        $('total').textContent='Total estimado: US$ '+tot.toFixed(2)+(tot>sub?' (mínimo)':'')+' · '+km.toFixed(1).replace('.',',')+' km, '+Math.max(1,Math.round(min))+' min';
-        lastRoute.total=tot;
+        const sub=b+k*distUnits+m*min, fare=Math.max(TARIFA.minimo, sub);
+        const total=fare+tollAmt;
+        $('total').textContent='Tarifa: US$ '+fare.toFixed(2)+(fare>sub?' (mínimo)':'')+' + Peaje: US$ '+tollAmt.toFixed(2)+' = Total: US$ '+total.toFixed(2)+' · '+distUnits.toFixed(1).replace('.',',')+' '+unitLabel+', '+Math.max(1,Math.round(min))+' min';
+        lastRoute.fare=fare; lastRoute.total=total;
       };
       ['t-base','t-km','t-min'].forEach(id=>$(id).addEventListener('input',calc));
       calc();
@@ -251,10 +288,15 @@
           const cars=['Toyota Corolla','Hyundai Elantra','Kia Rio','Nissan Sentra','Chevrolet Malibu'];
           const plate='TAX-'+Math.floor(1000+Math.random()*9000);
           const name=names[Math.floor(Math.random()*names.length)], car=cars[Math.floor(Math.random()*cars.length)];
-          msg.innerHTML='<div class="trip"><b>Conductor asignado:</b> '+name+' · '+car+' · placa '+plate+'<br><span class="muted">Llega en unos '+Math.max(2,Math.round(min*0.25+2))+' min. Total US$ '+lastRoute.total.toFixed(2)+'</span></div>'
+          msg.innerHTML='<div class="trip"><b>Conductor asignado:</b> '+name+' · '+car+' · placa '+plate+'<br><span class="muted">Llega en unos '+Math.max(2,Math.round(min*0.25+2))+' min. Total US$ '+lastRoute.total.toFixed(2)+' (tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+')</span></div>'
+            +'<button id="board-trip" style="margin-top:6px">▶ El cliente subió al carro · cobrar e iniciar</button>'
             +'<button class="ghost" id="cancel-trip" style="margin-top:6px">Cancelar viaje</button>';
           $('cancel-trip').onclick=()=>{ stopSim(); msg.innerHTML='<div class="muted">Viaje cancelado.</div>'; };
-          startSim();
+          $('board-trip').onclick=()=>{
+            msg.innerHTML='<div class="trip"><b>💳 Cobro automático realizado:</b> US$ '+lastRoute.total.toFixed(2)+' a tarjeta •••• 4242 al subir el cliente.<br><span class="muted">Desglose: tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+'. El conductor no tocó el cobro.</span></div><div class="muted" style="margin-top:6px">🚗 Viaje en curso hacia el destino…</div>';
+            startSim(()=>{ msg.innerHTML+='<div class="trip" style="margin-top:6px"><b>🏁 Llegó al destino.</b> Recibo final: US$ '+lastRoute.total.toFixed(2)+' (tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+').</div>'; });
+          };
+          if(!localStorage.getItem('taxiStripeDemo')) { localStorage.setItem('taxiStripeDemo','1'); }
         }, 1600);
       };
     } catch(e) {
@@ -281,7 +323,7 @@
     }
   }
 
-  function startSim(){
+  function startSim(onEnd){
     if(!lastRoute || !lastRoute.coords || lastRoute.coords.length<2) return;
     stopSim();
     const path = lastRoute.coords;
@@ -289,7 +331,7 @@
     let idx=0;
     simTimer=setInterval(()=>{
       idx+=1;
-      if(idx>=path.length){ clearInterval(simTimer); simTimer=null; return; }
+      if(idx>=path.length){ clearInterval(simTimer); simTimer=null; if(typeof onEnd==='function') onEnd(); return; }
       carMarker.setLatLng(path[idx]);
     }, 220);
   }
