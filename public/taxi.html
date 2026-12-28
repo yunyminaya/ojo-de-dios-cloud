@@ -38,7 +38,7 @@
 </header>
 <main class="ojo-wrap">
   <h1>Taxi sin Google</h1>
-  <p>El mapa, las direcciones, la ruta, el peaje automático y el cobro se calculan con datos abiertos de <strong>OpenStreetMap</strong> (Leaflet + Photon + OSRM). En EE. UU. se mide en millas y el resto en kilómetros. No usa Google Maps ni necesita clave: el cliente paga automáticamente al subir al carro y el conductor no escribe nada.</p>
+  <p>El mapa, las direcciones, la ruta, el peaje automático y el cobro se calculan con datos abiertos de <strong>OpenStreetMap</strong> (Leaflet + Photon + OSRM). En EE. UU. se mide en millas y el resto en kilómetros. No usa Google Maps ni necesita clave: el cliente ve el precio antes de pedir, se retiene al subir y se cobra al llegar; el conductor no escribe nada y la propina es opcional (100% para él).</p>
   <div class="taxi-grid">
     <section class="card" style="margin:0">
       <h3>Pide tu viaje</h3>
@@ -114,7 +114,7 @@
   async function geocode(q){
     const p = parseLatLon(q); if(p) return p;
     const list = await suggest(q);
-    if(!list.length) throw new Error('No encontrancié «'+q+'». Prueba con ciudad, dirección o lat, lon.');
+    if(!list.length) throw new Error('No encontré «'+q+'». Prueba con ciudad, dirección o lat, lon.');
     return list[0];
   }
   async function reverse(lat, lon){
@@ -264,7 +264,7 @@
         +'</div>'
         +'<div class="muted" style="margin-top:8px">Peaje automático (OpenStreetMap, casetas en la ruta): <b style="color:#edfaff">US$ '+tollAmt.toFixed(2)+'</b>'+(tollInfo.ok?(' · '+tollInfo.count+' caseta'+(tollInfo.count===1?'':'s')+' detectada'+(tollInfo.count===1?'':'s')):' · sin datos')+'</div>'
         +'<div id="total" style="font-weight:800;color:#edfaff;margin-top:6px"></div>'
-        +'<div class="muted" style="margin-top:6px">💳 Cobro automático al subir el cliente · tarjeta guardada •••• 4242</div>'
+        +'<div class="muted" style="margin-top:6px">💳 Retención al pedir > cobro final al llegar · tarjeta guardada •••• 4242</div>'
         +'<div class="muted" style="margin-top:4px">🔒 Tarifa y peaje los fija la app; el conductor no puede cambiarlos. Si el conductor apaga el GPS, el viaje y el cobro se congelan y se avisa a administración.</div>'
         +'<button id="request" style="margin-top:8px">🚕 Pedir taxi</button>'
         +'<div id="trip-msg" style="margin-top:6px"></div>'
@@ -289,13 +289,14 @@
           const names=['Carlos M.','Luis R.','Ana P.','Miguel S.','José D.'];
           const cars=['Toyota Corolla','Hyundai Elantra','Kia Rio','Nissan Sentra','Chevrolet Malibu'];
           const plate='TAX-'+Math.floor(1000+Math.random()*9000);
+          // Retención (autorización) al pedir; el cobro final se hace al llegar al destino.
           const name=names[Math.floor(Math.random()*names.length)], car=cars[Math.floor(Math.random()*cars.length)];
-          msg.innerHTML='<div class="trip"><b>Conductor asignado:</b> '+name+' · '+car+' · placa '+plate+'<br><span class="muted">Llega en unos '+Math.max(2,Math.round(min*0.25+2))+' min. Total US$ '+lastRoute.total.toFixed(2)+' (tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+')</span></div>'
-            +'<button id="board-trip" style="margin-top:6px">▶ El cliente subió al carro · cobrar e iniciar</button>'
+          msg.innerHTML='<div class="trip"><b>Conductor asignado:</b> '+name+' · '+car+' · placa '+plate+'<br><span class="muted">Llega en unos '+Math.max(2,Math.round(min*0.25+2))+' min. Retención: US$ '+lastRoute.total.toFixed(2)+' (tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+'); se cobra al llegar al destino.</span></div>'
+            +'<button id="board-trip" style="margin-top:6px">▲ El cliente subió al carro · iniciar viaje</button>'
             +'<button class="ghost" id="cancel-trip" style="margin-top:6px">Cancelar viaje</button>';
           $('cancel-trip').onclick=()=>{ stopSim(); msg.innerHTML='<div class="muted">Viaje cancelado.</div>'; };
           $('board-trip').onclick=()=>{
-            msg.innerHTML='<div class="trip"><b>💳 Cobro automático realizado:</b> US$ '+lastRoute.total.toFixed(2)+' a tarjeta •••• 4242 al subir el cliente.<br><span class="muted">Desglose: tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+'. El conductor no tocó el cobro.</span></div><div class="muted" style="margin-top:6px">🚗 Viaje en curso hacia el destino…</div>';
+            msg.innerHTML='<div class="trip"><b>🔒 Retención confirmada:</b> US$ '+lastRoute.total.toFixed(2)+' retenidos a tarjeta •••• 4242.<br><span class="muted">Todavía no se cobra: se cobra al llegar al destino. Desglose estimado: tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+'. El conductor no escribe ni cambia el monto.</span></div><div class="muted" style="margin-top:6px">🚗 Viaje en curso hacia el destino…</div>';
             const gpsBtn='<button class="ghost" id="gps-toggle" style="margin-top:6px">📡 Simular GPS apagado</button><div id="gps-warn" class="muted" style="margin-top:4px">GPS del conductor: activo ✅</div>';
             msg.innerHTML+=gpsBtn;
             $('gps-toggle').onclick=()=>{
@@ -308,18 +309,33 @@
                 w.innerHTML='GPS del conductor: activo ✅ — el viaje y el cobro siguen igual.';
               }
             };
-            startSim(()=>{ msg.innerHTML+='<div class="trip" style="margin-top:6px"><b>🏁 Llegó al destino.</b> Recibo final: US$ '+lastRoute.total.toFixed(2)+' (tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+').</div>'; });
+            startSim(()=>{
+              msg.innerHTML+='<div class="trip" style="margin-top:6px"><b>🏁 Llegó al destino.</b> 💳 Cobro final realizado: US$ '+lastRoute.total.toFixed(2)+' a tarjeta •••• 4242 (tarifa US$ '+lastRoute.fare.toFixed(2)+' + peaje US$ '+lastRoute.toll.toFixed(2)+').</div>';
+              const tipBox=document.createElement('div'); tipBox.className='trip'; tipBox.style.marginTop='6px';
+              tipBox.innerHTML='<b>💵 Propina para el conductor</b> <span class="muted">(opcional, 100% va al conductor)</span><br>'
+                +[10,15,20].map(p=>'<button class="ghost tip-btn" data-p="'+p+'" style="margin:4px 4px 0 0">'+p+'%</button>').join('')
+                +'<button class="ghost" id="tip-custom" style="margin-top:4px">Otra</button><div id="tip-res" class="muted" style="margin-top:4px"></div>';
+              msg.appendChild(tipBox);
+              const applyTip=(amount,label)=>{
+                const t=Math.round(amount*100)/100;
+                $('tip-res').innerHTML='� Propina de US$ '+t.toFixed(2)+' cobrada a tarjeta •••• 4242 ('+label+'). 100% para el conductor.';
+                tipBox.querySelectorAll('.tip-btn').forEach(b=>b.disabled=true);
+                $('tip-custom').disabled=true;
+              };
+              tipBox.querySelectorAll('.tip-btn').forEach(b=>b.onclick=()=>applyTip(lastRoute.fare*(parseInt(b.dataset.p)/100), b.dataset.p+'% de la tarifa'));
+              $('tip-custom').onclick=()=>{ const v=parseFloat(prompt('Propina en US$ (opcional):')||'0'); if(v>0) applyTip(v,'propina personalizada'); };
+            });
           };
           if(!localStorage.getItem('taxiStripeDemo')) { localStorage.setItem('taxiStripeDemo','1'); }
         }, 1600);
       };
-    } catch(e) {
+    } catch(e){
       els.out.innerHTML='<div class="err">'+esc(e && e.message ? e.message : 'No se pudo calcular la ruta.')+'</div>';
     } finally { const b=$('go'); b.disabled=false; b.textContent='🚕 Calcular viaje'; }
   }
 
   function stepText(s){
-    const mods={left:'a la izquierda',right:'a la derecha','slight left':'ligeramente a la izquierda','slight right':'ligeramente a la derecha','sharp left':'cerrada a la izquierda','sharp right':'cerrada a la derecha',straight:'de frente',uturn:'en U'};
+    const mods={left:'a la izquierda','right':'a la derecha','slight left':'ligeramente a la izquierda','slight right':'ligeramente a la derecha','sharp left':'cerrada a la izquierda','sharp right':'cerrada a la derecha',straight:'de frente',uturn:'en U'};
     const t=s.maneuver&&s.maneuver.type, mod=mods[s.maneuver&&s.maneuver.modifier]||'', n=s.name?' por '+s.name:'';
     switch(t){
       case 'depart': return 'Sal de '+(s.name||'el origen');
@@ -352,7 +368,7 @@
   }
 
   $('go').onclick = compute;
-  [els.pick, els.drop].forEach(i=>i.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); compute(); } }));
+  [els.pick, els.drop].forEach(i=>i.addEventListener('{eydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); compute(); } }));
 
   // Enlace directo: taxi.html?pick=...&drop=...
   const sp = new URLSearchParams(location.search);
